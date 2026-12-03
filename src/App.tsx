@@ -1,24 +1,17 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { 
-  Usb, 
-  FileSearch, 
-  Settings, 
-  Play, 
-  X, 
-  Terminal, 
-  ShieldCheck, 
-  HardDrive, 
-  Info,
-  ChevronDown,
-  ChevronRight,
-  Loader2,
-  Trash2,
-  CheckCircle2,
+import {
+  Play,
+  X,
+  Terminal,
+  ShieldCheck,
+  HardDrive,
   AlertTriangle,
   FileCode,
   Zap,
   ExternalLink,
-  RefreshCw
+  RefreshCw,
+  HelpCircle,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -38,14 +31,40 @@ interface LogEntry {
 interface DiskDrive {
   index: number;
   label: string;
+  model?: string;
+  volumeLabel?: string;
+  letters?: string[];
+  busType?: string;
   size: string;
+  sizeBytes?: number;
   /** ex: "\\\\.\\PhysicalDrive1" */
   path: string;
+}
+
+interface WindowsCustomOptions {
+  bypassHardware: boolean;
+  bypassNRO: boolean;
+  createLocalAccount: boolean;
+  localUsername: string;
+  copyRegionalSettings: boolean;
+  disableDataCollection: boolean;
+  disableBitLocker: boolean;
+  qolImprovements: boolean;
+  useUefiCa2023: boolean;
+  applySkuSiPolicy: boolean;
+}
+
+interface SystemInfo {
+  username: string;
+  version: string;
+  platform: string;
 }
 
 declare global {
   interface Window {
     electronAPI?: {
+      platform?: string;
+      getSystemInfo?: () => Promise<SystemInfo>;
       listDrives: () => Promise<DiskDrive[]>;
       formatAndBurn: (opts: {
         isoPath: string;
@@ -54,14 +73,30 @@ declare global {
         targetSystem: string;
         fileSystem: string;
         volumeLabel: string;
+        windowsOptions?: WindowsCustomOptions;
       }) => void;
-      onProgress: (cb: (data: { percent: number; message: string; type: string }) => void) => void;
-      offProgress: (cb: (data: { percent: number; message: string; type: string }) => void) => void;
+      onProgress: (
+        cb: (data: { percent: number; message: string; type: string; done?: boolean }) => void
+      ) => void;
+      offProgress: () => void;
       cancelBurn: () => void;
       selectIso: () => Promise<string | null>;
     };
   }
 }
+
+const DEFAULT_WINDOWS_OPTIONS: WindowsCustomOptions = {
+  bypassHardware: true,
+  bypassNRO: true,
+  createLocalAccount: true,
+  localUsername: '',
+  copyRegionalSettings: false,
+  disableDataCollection: false,
+  disableBitLocker: false,
+  qolImprovements: false,
+  useUefiCa2023: false,
+  applySkuSiPolicy: false,
+};
 
 // --- Main Component ---
 
@@ -80,6 +115,12 @@ export default function App() {
   const [volumeLabel, setVolumeLabel] = useState('ROTINABOOT');
   const [fileSystem, setFileSystem] = useState<FileSystem>('FAT32');
 
+  // Windows User Experience Options (Rufus-style)
+  const [winOptions, setWinOptions] = useState<WindowsCustomOptions>(DEFAULT_WINDOWS_OPTIONS);
+  const [showWinModal, setShowWinModal] = useState(false);
+  const [modalMode, setModalMode] = useState<'configure' | 'burn'>('burn');
+  const [appVersion, setAppVersion] = useState('1.1.0');
+
   // App State
   const [isBurning, setIsBurning] = useState(false);
   const isBurningRef = useRef(false);
@@ -93,6 +134,18 @@ export default function App() {
   const logContainerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const activeWinOptionsCount = [
+    winOptions.bypassHardware,
+    winOptions.bypassNRO,
+    winOptions.createLocalAccount && Boolean(winOptions.localUsername.trim()),
+    winOptions.copyRegionalSettings,
+    winOptions.disableDataCollection,
+    winOptions.disableBitLocker,
+    winOptions.qolImprovements,
+    winOptions.useUefiCa2023,
+    winOptions.applySkuSiPolicy,
+  ].filter(Boolean).length;
+
   // Check for environment on mount
   useEffect(() => {
     setIsIframe(window.self !== window.top);
@@ -102,21 +155,51 @@ export default function App() {
     if (electron) {
       loadDrives();
 
-      // Listen for real-time progress from Electron backend
-      const handleProgress = (data: { percent: number; message: string; type: string }) => {
+      if (window.electronAPI?.getSystemInfo) {
+        window.electronAPI
+          .getSystemInfo()
+          .then((info) => {
+            if (info?.username) {
+              setWinOptions((prev) => ({
+                ...prev,
+                localUsername: prev.localUsername || info.username,
+              }));
+            }
+            if (info?.version) {
+              setAppVersion(info.version);
+            }
+          })
+          .catch(() => {});
+      }
+
+      const handleProgress = (data: {
+        percent: number;
+        message: string;
+        type: string;
+        done?: boolean;
+      }) => {
         setProgress(data.percent);
         setStatusText(data.message);
         addLog(data.message, data.type as LogEntry['type']);
 
-        if (data.percent >= 100) {
+        if (data.done || data.percent >= 100 || (data.type === 'error' && data.percent === 0)) {
           isBurningRef.current = false;
           setIsBurning(false);
         }
       };
 
       window.electronAPI!.onProgress(handleProgress);
+
+      const handleFocus = () => {
+        if (!isBurningRef.current) {
+          loadDrives(true);
+        }
+      };
+      window.addEventListener('focus', handleFocus);
+
       return () => {
-        window.electronAPI!.offProgress(handleProgress);
+        window.removeEventListener('focus', handleFocus);
+        window.electronAPI!.offProgress();
       };
     }
   }, []);
@@ -124,16 +207,27 @@ export default function App() {
   // Auto-update label when ISO changes
   useEffect(() => {
     if (isoName) {
-      const baseName = isoName.split('.')[0].substring(0, 11).toUpperCase().replace(/[^A-Z0-9_]/g, '_');
-      setVolumeLabel(baseName);
+      const baseName = isoName
+        .split('.')[0]
+        .substring(0, 11)
+        .toUpperCase()
+        .replace(/[^A-Z0-9_]/g, '_');
+      setVolumeLabel(baseName || 'BOOTUSB');
     }
   }, [isoName]);
 
   useEffect(() => {
     if (selectedFile) {
-      const baseName = selectedFile.name.split('.')[0].substring(0, 11).toUpperCase().replace(/[^A-Z0-9_]/g, '_');
-      setVolumeLabel(baseName);
-      addLog(`Ficheiro carregado: ${selectedFile.name} (${(selectedFile.size / (1024*1024*1024)).toFixed(2)} GB)`, 'info');
+      const baseName = selectedFile.name
+        .split('.')[0]
+        .substring(0, 11)
+        .toUpperCase()
+        .replace(/[^A-Z0-9_]/g, '_');
+      setVolumeLabel(baseName || 'BOOTUSB');
+      addLog(
+        `Ficheiro carregado: ${selectedFile.name} (${(selectedFile.size / (1024 * 1024 * 1024)).toFixed(2)} GB)`,
+        'info'
+      );
     }
   }, [selectedFile]);
 
@@ -146,29 +240,32 @@ export default function App() {
 
   const addLog = (message: string, type: LogEntry['type'] = 'info') => {
     const newEntry: LogEntry = {
-      id: Math.random().toString(36).substr(2, 6),
+      id: Math.random().toString(36).slice(2, 8),
       timestamp: new Date().toLocaleTimeString(),
       message,
-      type
+      type,
     };
-    setLogs(prev => [...prev, newEntry]);
+    setLogs((prev) => [...prev, newEntry]);
   };
 
-  const loadDrives = async () => {
+  const loadDrives = async (silent = false) => {
     if (!window.electronAPI) return;
     setIsLoadingDrives(true);
-    addLog('A listar unidades de disco...', 'info');
+    if (!silent) addLog('A detetar unidades USB...', 'info');
     try {
       const list = await window.electronAPI.listDrives();
       setDrives(list);
       if (list.length > 0) {
-        setSelectedDrive(list[0].path);
-        addLog(`${list.length} unidade(s) encontrada(s).`, 'success');
+        setSelectedDrive((prev) =>
+          list.some((d) => d.path === prev) ? prev : list[0].path
+        );
+        if (!silent) addLog(`${list.length} unidade(s) USB detetada(s).`, 'success');
       } else {
-        addLog('Nenhuma unidade USB encontrada. Ligue uma Pen Drive.', 'warn');
+        setSelectedDrive('');
+        if (!silent) addLog('Nenhuma unidade USB encontrada. Ligue uma Pen Drive.', 'warn');
       }
     } catch (err) {
-      addLog(`Erro ao listar unidades: ${err}`, 'error');
+      if (!silent) addLog(`Erro ao listar unidades: ${err}`, 'error');
     } finally {
       setIsLoadingDrives(false);
     }
@@ -176,37 +273,65 @@ export default function App() {
 
   const selectIsoElectron = async () => {
     if (!window.electronAPI) return;
-    const path = await window.electronAPI.selectIso();
-    if (path) {
-      setIsoPath(path);
-      setIsoName(path.split(/[\\/]/).pop() || path);
-      addLog(`ISO selecionada: ${path}`, 'info');
+    const picked = await window.electronAPI.selectIso();
+    if (picked) {
+      setIsoPath(picked);
+      setIsoName(picked.split(/[\\/]/).pop() || picked);
+      addLog(`ISO selecionada: ${picked}`, 'info');
     }
   };
 
-  const startProcess = async () => {
+  const handleStartClick = () => {
     const hasISO = isElectron ? !!isoPath : !!selectedFile;
     const hasDrive = isElectron ? !!selectedDrive : true;
 
     if (!hasISO) {
       addLog('Erro: Por favor, selecione um ficheiro ISO primeiro.', 'error');
+      setShowLogs(true);
       return;
     }
 
     if (isElectron && !hasDrive) {
       addLog('Erro: Por favor, selecione uma unidade USB de destino.', 'error');
+      setShowLogs(true);
       return;
     }
 
+    // Mostrar diálogo "Experiência do Utilizador Windows" antes de gravar
+    setModalMode('burn');
+    setShowWinModal(true);
+  };
+
+  const confirmAndBurn = async (optionsToApply: WindowsCustomOptions) => {
+    setShowWinModal(false);
+
     const driveName = isElectron
-      ? drives.find(d => d.path === selectedDrive)?.label || selectedDrive
+      ? drives.find((d) => d.path === selectedDrive)?.label || selectedDrive
       : 'USB Virtual';
+
+    const activeLabels: string[] = [];
+    if (optionsToApply.bypassHardware) activeLabels.push('• Remover requisito 4GB RAM, Arranque Seguro e TPM 2.0');
+    if (optionsToApply.bypassNRO) activeLabels.push('• Remover requisito de conta Microsoft online');
+    if (optionsToApply.createLocalAccount && optionsToApply.localUsername.trim()) {
+      activeLabels.push(`• Criar conta local: ${optionsToApply.localUsername.trim()}`);
+    }
+    if (optionsToApply.copyRegionalSettings) activeLabels.push('• Copiar opções regionais deste utilizador');
+    if (optionsToApply.disableDataCollection) activeLabels.push('• Desativar recolha de dados');
+    if (optionsToApply.disableBitLocker) activeLabels.push('• Desativar encriptação automática BitLocker');
+    if (optionsToApply.qolImprovements) activeLabels.push('• Melhorias na QoL (Copilot, OneDrive, Outlook, etc.)');
+    if (optionsToApply.useUefiCa2023) activeLabels.push('• Carregadores Windows UEFI CA 2023');
+    if (optionsToApply.applySkuSiPolicy) activeLabels.push('• Aplicar SkuSiPolicy.p7b (KB5042562)');
+
+    const customSummary =
+      activeLabels.length > 0
+        ? `\nPersonalização Windows:\n${activeLabels.join('\n')}\n`
+        : '';
 
     const confirmFormat = window.confirm(
       `⚠️ AVISO CRÍTICO ⚠️\n\nTODOS OS DADOS EM "${driveName}" SERÃO PERMANENTEMENTE ELIMINADOS.\n\n` +
-      `ISO: ${isElectron ? isoName : selectedFile?.name}\n` +
-      `Esquema: ${partitionScheme} | Sistema: ${targetSystem} | FS: ${fileSystem}\n\n` +
-      `Deseja continuar?`
+        `ISO: ${isElectron ? isoName : selectedFile?.name}\n` +
+        `Esquema: ${partitionScheme} | Sistema: ${targetSystem} | FS: ${fileSystem}\n` +
+        `${customSummary}\nDeseja continuar?`
     );
 
     if (!confirmFormat) {
@@ -221,9 +346,11 @@ export default function App() {
     setStatusText('A iniciar...');
 
     addLog(`Iniciando criação de bootable ${partitionScheme}/${targetSystem}...`, 'info');
+    if (activeLabels.length > 0) {
+      addLog(`Opções Windows selecionadas (${activeLabels.length}).`, 'info');
+    }
 
     if (isElectron && isoPath) {
-      // ── MODO REAL: Electron com acesso nativo ao sistema ──
       window.electronAPI!.formatAndBurn({
         isoPath,
         drivePath: selectedDrive,
@@ -231,25 +358,30 @@ export default function App() {
         targetSystem,
         fileSystem,
         volumeLabel,
+        windowsOptions: optionsToApply,
       });
-      // O progresso vem via onProgress listener registado no useEffect
     } else {
-      // ── MODO SIMULAÇÃO: Browser sem acesso nativo ──
-      addLog('⚠️ Modo Simulação: Sem acesso nativo ao disco. Use o App Desktop para escrita real.', 'warn');
+      // Modo Simulação (Browser)
+      addLog(
+        '⚠️ Modo Simulação: Sem acesso nativo ao disco. Use o App Desktop para escrita real.',
+        'warn'
+      );
 
       const steps = [
-        { msg: 'A calcular checksum MD5 da ISO...', duration: 1500 },
-        { msg: `A formatar drive USB (${driveName})...`, duration: 2500 },
-        { msg: `A criar tabela de partições ${partitionScheme}...`, duration: 1500 },
-        { msg: `A preparar sistema de ficheiros ${fileSystem}...`, duration: 2000 },
-        { msg: `A montar imagem: ${selectedFile?.name}...`, duration: 4500 },
-        { msg: `A copiar ficheiros de boot para a Pen...`, duration: 3500 },
-        { msg: 'A validar integridade dos dados...', duration: 1500 },
-        { msg: 'A finalizar e ejetar unidade...', duration: 1000 },
+        { msg: 'A calcular checksum da ISO...', duration: 1000 },
+        { msg: `A formatar drive USB (${driveName})...`, duration: 1500 },
+        { msg: `A criar tabela de partições ${partitionScheme}...`, duration: 1000 },
+        { msg: `A preparar sistema de ficheiros ${fileSystem}...`, duration: 1200 },
+        { msg: `A montar imagem: ${selectedFile?.name}...`, duration: 1800 },
+        { msg: 'A copiar ficheiros de arranque para a Pen...', duration: 2000 },
+        ...(activeLabels.length > 0
+          ? [{ msg: `A aplicar ${activeLabels.length} personalização(ões) Windows (autounattend.xml)...`, duration: 1200 }]
+          : []),
+        { msg: 'A finalizar unidade...', duration: 800 },
       ];
 
       let currentProgress = 0;
-      const totalSteps = steps.length * 20;
+      const totalSteps = steps.length * 10;
       const progressPerSubStep = 100 / totalSteps;
 
       for (const step of steps) {
@@ -257,10 +389,9 @@ export default function App() {
         setStatusText(step.msg);
         addLog(step.msg);
 
-        const subSteps = 20;
-        for (let j = 0; j < subSteps; j++) {
+        for (let j = 0; j < 10; j++) {
           if (!isBurningRef.current) break;
-          await new Promise(r => setTimeout(r, step.duration / subSteps));
+          await new Promise((r) => setTimeout(r, step.duration / 10));
           currentProgress += progressPerSubStep;
           setProgress(Math.min(currentProgress, 100));
         }
@@ -276,31 +407,35 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen py-8 flex flex-col items-center justify-center p-4 bg-[#f8fafc] dark:bg-[#0f172a]">
-      <motion.div 
+    <div className="min-h-screen py-6 flex flex-col items-center justify-center p-4 bg-[#f8fafc] dark:bg-[#0f172a]">
+      <motion.div
         initial={{ opacity: 0, scale: 0.98 }}
         animate={{ opacity: 1, scale: 1 }}
-        className="w-full max-w-[500px] rufus-panel bg-white dark:bg-[#1e293b] border-2 border-blue-500 shadow-2xl relative overflow-hidden"
+        className="w-full max-w-[520px] rufus-panel bg-white dark:bg-[#1e293b] border-2 border-blue-500 shadow-2xl relative overflow-hidden"
       >
         {/* Subtle background glow */}
-        <div className="absolute -top-24 -right-24 w-48 h-48 bg-blue-500/10 blur-3xl rounded-full" />
-        
+        <div className="absolute -top-24 -right-24 w-48 h-48 bg-blue-500/10 blur-3xl rounded-full pointer-events-none" />
+
         {/* Header */}
-        <div className="relative flex items-center justify-between mb-6 pb-4 border-b border-gray-100 dark:border-gray-800">
+        <div className="relative flex items-center justify-between mb-5 pb-4 border-b border-gray-100 dark:border-gray-800">
           <div className="flex items-center gap-3">
             <div className="bg-blue-600 p-2.5 rounded-xl text-white shadow-lg shadow-blue-200 dark:shadow-none">
               <Zap size={22} fill="white" />
             </div>
             <div>
-              <h1 className="text-xl font-black text-gray-800 dark:text-gray-100 tracking-tight">RotinaBoot <span className="text-blue-600">Pro</span></h1>
-              <span className="text-[10px] text-gray-400 uppercase font-black tracking-widest">USB Forge Studio</span>
+              <h1 className="text-xl font-black text-gray-800 dark:text-gray-100 tracking-tight">
+                RotinaBoot <span className="text-blue-600">Pro</span>
+              </h1>
+              <span className="text-[10px] text-gray-400 uppercase font-black tracking-widest">
+                USB Forge Studio
+              </span>
             </div>
           </div>
           <div className="flex gap-1 border-l border-gray-100 dark:border-gray-800 pl-4 py-1">
             {isIframe && (
-              <a 
-                href={window.location.href} 
-                target="_blank" 
+              <a
+                href={window.location.href}
+                target="_blank"
                 rel="noopener noreferrer"
                 className="p-2 rounded-lg transition-all hover:bg-blue-600 hover:text-white text-blue-500 bg-blue-50 dark:bg-blue-900/20"
                 title="Abrir em Nova Aba (Necessário para USB)"
@@ -308,9 +443,13 @@ export default function App() {
                 <ExternalLink size={18} />
               </a>
             )}
-            <button 
+            <button
               onClick={() => setShowLogs(!showLogs)}
-              className={`p-2 rounded-lg transition-all ${showLogs ? 'bg-blue-600 text-white' : 'hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-400'}`}
+              className={`p-2 rounded-lg transition-all ${
+                showLogs
+                  ? 'bg-blue-600 text-white'
+                  : 'hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-400'
+              }`}
               title="Mostrar Consola de Log"
             >
               <Terminal size={18} />
@@ -341,34 +480,41 @@ export default function App() {
             <div className="space-y-4">
               {/* Drive selector */}
               <div className="flex gap-2 items-end">
-                <div className="flex-1">
-                  <label className="text-[10px] font-bold text-gray-400 uppercase mb-1 block">Dispositivo USB</label>
+                <div className="flex-1 min-w-0">
+                  <label className="text-[10px] font-bold text-gray-400 uppercase mb-1 block">
+                    Dispositivo USB
+                  </label>
                   {isElectron ? (
                     <select
                       value={selectedDrive}
                       onChange={(e) => setSelectedDrive(e.target.value)}
                       disabled={isBurning || isLoadingDrives}
-                      className="rufus-input h-10 border-gray-200 dark:border-gray-700 font-medium cursor-pointer"
+                      className="rufus-input h-10 border-gray-200 dark:border-gray-700 font-medium cursor-pointer truncate"
                     >
                       {drives.length === 0 && (
-                        <option value="">— Nenhuma unidade encontrada —</option>
+                        <option value="">— Nenhuma unidade USB encontrada —</option>
                       )}
-                      {drives.map(d => (
-                        <option key={d.path} value={d.path}>💽 {d.label} ({d.size})</option>
+                      {drives.map((d) => (
+                        <option key={d.path} value={d.path}>
+                          {d.label} [{d.size}]
+                        </option>
                       ))}
                     </select>
                   ) : (
-                    <select disabled className="rufus-input h-10 border-gray-200 dark:border-gray-700 font-medium opacity-60">
-                      <option>USB Virtual Simulation (32GB)</option>
+                    <select
+                      disabled
+                      className="rufus-input h-10 border-gray-200 dark:border-gray-700 font-medium opacity-60"
+                    >
+                      <option>USB Virtual Simulation [32.0 GB]</option>
                     </select>
                   )}
                 </div>
                 {isElectron && (
                   <button
-                    onClick={loadDrives}
+                    onClick={() => loadDrives(false)}
                     disabled={isBurning || isLoadingDrives}
                     className="h-10 px-3 bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 rounded-lg hover:bg-blue-200 dark:hover:bg-blue-900/50 transition-all disabled:opacity-50"
-                    title="Atualizar lista de drives"
+                    title="Atualizar lista de drives USB"
                   >
                     <RefreshCw size={16} className={isLoadingDrives ? 'animate-spin' : ''} />
                   </button>
@@ -377,28 +523,41 @@ export default function App() {
 
               {/* ISO selector */}
               <div className="flex gap-2">
-                <div className="flex-1">
-                  <label className="text-[10px] font-bold text-gray-400 uppercase mb-1 block">Imagem ISO / Imagem de Boot</label>
+                <div className="flex-1 min-w-0">
+                  <label className="text-[10px] font-bold text-gray-400 uppercase mb-1 block">
+                    Imagem ISO / Imagem de Boot
+                  </label>
                   <div className="relative group">
-                    <div className={`rufus-input h-10 border-gray-200 dark:border-gray-700 flex items-center px-10 truncate ${!(isoName || selectedFile) ? 'text-gray-400 italic' : 'text-gray-700 dark:text-gray-300'}`}>
-                       {isElectron ? (isoName || 'Nenhum ficheiro selecionado...') : (selectedFile ? selectedFile.name : 'Nenhum ficheiro selecionado...')}
+                    <div
+                      className={`rufus-input h-10 border-gray-200 dark:border-gray-700 flex items-center pl-10 pr-3 truncate ${
+                        !(isoName || selectedFile)
+                          ? 'text-gray-400 italic'
+                          : 'text-gray-700 dark:text-gray-300'
+                      }`}
+                      title={isoPath || selectedFile?.name || ''}
+                    >
+                      {isElectron
+                        ? isoName || 'Nenhum ficheiro selecionado...'
+                        : selectedFile
+                          ? selectedFile.name
+                          : 'Nenhum ficheiro selecionado...'}
                     </div>
                     <FileCode size={18} className="absolute left-3 top-2.5 text-gray-400" />
                     {!isElectron && (
-                      <input 
-                        type="file" 
-                        accept=".iso,.img,.zip" 
-                        className="hidden" 
+                      <input
+                        type="file"
+                        accept=".iso,.img,.zip"
+                        className="hidden"
                         ref={fileInputRef}
                         onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
                       />
                     )}
                   </div>
                 </div>
-                <button 
+                <button
                   onClick={isElectron ? selectIsoElectron : () => fileInputRef.current?.click()}
                   disabled={isBurning}
-                  className="mt-5 px-4 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-bold text-xs shadow-md shadow-blue-200 dark:shadow-none transition-all uppercase"
+                  className="mt-5 px-4 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-bold text-xs shadow-md shadow-blue-200 dark:shadow-none transition-all uppercase shrink-0"
                 >
                   Selecionar
                 </button>
@@ -406,8 +565,10 @@ export default function App() {
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="text-[10px] font-bold text-gray-400 uppercase mb-1 block">Esquema de Partição</label>
-                  <select 
+                  <label className="text-[10px] font-bold text-gray-400 uppercase mb-1 block">
+                    Esquema de Partição
+                  </label>
+                  <select
                     value={partitionScheme}
                     onChange={(e) => setPartitionScheme(e.target.value as PartitionScheme)}
                     disabled={isBurning}
@@ -418,8 +579,10 @@ export default function App() {
                   </select>
                 </div>
                 <div>
-                  <label className="text-[10px] font-bold text-gray-400 uppercase mb-1 block">Sistema de Destino</label>
-                  <select 
+                  <label className="text-[10px] font-bold text-gray-400 uppercase mb-1 block">
+                    Sistema de Destino
+                  </label>
+                  <select
                     value={targetSystem}
                     onChange={(e) => setTargetSystem(e.target.value as TargetSystem)}
                     disabled={isBurning}
@@ -434,26 +597,37 @@ export default function App() {
           </section>
 
           {/* Format Settings */}
-          <section className="px-4">
+          <section className="px-2">
             <div className="rufus-section-title text-gray-400 font-bold text-[9px]">
-               Opções de Formatação Pro
+              Opções de Formatação Pro
             </div>
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <div className="col-span-2">
-                  <label className="text-[10px] font-bold text-gray-400 uppercase mb-1 block">Rótulo do Volume</label>
-                  <input 
-                    type="text" 
+                  <label className="text-[10px] font-bold text-gray-400 uppercase mb-1 block">
+                    Rótulo do Volume
+                  </label>
+                  <input
+                    type="text"
                     value={volumeLabel}
-                    onChange={(e) => setVolumeLabel(e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '_').substring(0, 11))}
+                    onChange={(e) =>
+                      setVolumeLabel(
+                        e.target.value
+                          .toUpperCase()
+                          .replace(/[^A-Z0-9_]/g, '_')
+                          .substring(0, 11)
+                      )
+                    }
                     disabled={isBurning}
                     maxLength={11}
                     className="rufus-input h-10 border-gray-200 dark:border-gray-700"
                   />
                 </div>
                 <div>
-                  <label className="text-[10px] font-bold text-gray-400 uppercase mb-1 block">Sist. Ficheiros</label>
-                  <select 
+                  <label className="text-[10px] font-bold text-gray-400 uppercase mb-1 block">
+                    Sist. Ficheiros
+                  </label>
+                  <select
                     value={fileSystem}
                     onChange={(e) => setFileSystem(e.target.value as FileSystem)}
                     disabled={isBurning}
@@ -465,47 +639,89 @@ export default function App() {
                   </select>
                 </div>
                 <div>
-                  <label className="text-[10px] font-bold text-gray-400 uppercase mb-1 block">Tam. Cluster</label>
-                  <select disabled={isBurning} className="rufus-input border-gray-200 dark:border-gray-700 opacity-60">
+                  <label className="text-[10px] font-bold text-gray-400 uppercase mb-1 block">
+                    Tam. Cluster
+                  </label>
+                  <select
+                    disabled
+                    className="rufus-input border-gray-200 dark:border-gray-700 opacity-60"
+                  >
                     <option>Padrão (4096 bytes)</option>
                   </select>
                 </div>
               </div>
+
+              {/* Windows User Experience quick button */}
+              <button
+                type="button"
+                onClick={() => {
+                  setModalMode('configure');
+                  setShowWinModal(true);
+                }}
+                disabled={isBurning}
+                className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-blue-200 dark:border-blue-800/60 bg-blue-50/60 dark:bg-blue-900/15 hover:bg-blue-100/70 dark:hover:bg-blue-900/30 transition-all text-left disabled:opacity-50"
+              >
+                <div className="flex items-center gap-2.5">
+                  <SlidersHorizontal size={15} className="text-blue-600 dark:text-blue-400 shrink-0" />
+                  <div>
+                    <div className="text-xs font-bold text-gray-800 dark:text-gray-100">
+                      Experiência do Utilizador Windows
+                    </div>
+                    <div className="text-[10px] text-gray-500 dark:text-gray-400">
+                      Personalizar requisitos TPM, conta local, privacidade, QoL, UEFI CA 2023...
+                    </div>
+                  </div>
+                </div>
+                <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-blue-600 text-white shrink-0">
+                  {activeWinOptionsCount} ativa{activeWinOptionsCount === 1 ? '' : 's'}
+                </span>
+              </button>
             </div>
           </section>
 
           {/* Progress & Actions */}
-          <section className="pt-4 space-y-4">
+          <section className="pt-2 space-y-4">
             <div className="flex flex-col gap-1.5">
-                <div className="flex justify-between text-[10px] font-black text-gray-400 uppercase tracking-widest">
-                    <span className={isBurning ? 'text-blue-500 animate-pulse' : ''}>{statusText}</span>
-                    <span>{Math.round(progress)}%</span>
-                </div>
-                <div className="h-3 w-full bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden border border-gray-200 dark:border-gray-700 p-0.5">
-                  <motion.div 
-                    initial={{ width: 0 }}
-                    animate={{ width: `${progress}%` }}
-                    className={`h-full rounded-full transition-all ${progress === 100 ? 'bg-green-500 shadow-[0_0_10px_rgba(34,197,94,0.5)]' : 'bg-blue-600 shadow-[0_0_10px_rgba(37,99,235,0.3)]'}`}
-                  />
-                </div>
+              <div className="flex justify-between text-[10px] font-black text-gray-400 uppercase tracking-widest gap-2">
+                <span className={`truncate ${isBurning ? 'text-blue-500 animate-pulse' : ''}`}>
+                  {statusText}
+                </span>
+                <span className="shrink-0">{Math.round(progress)}%</span>
+              </div>
+              <div className="h-3 w-full bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden border border-gray-200 dark:border-gray-700 p-0.5">
+                <motion.div
+                  initial={{ width: 0 }}
+                  animate={{ width: `${progress}%` }}
+                  className={`h-full rounded-full transition-all ${
+                    progress === 100
+                      ? 'bg-green-500 shadow-[0_0_10px_rgba(34,197,94,0.5)]'
+                      : 'bg-blue-600 shadow-[0_0_10px_rgba(37,99,235,0.3)]'
+                  }`}
+                />
+              </div>
             </div>
 
             <div className="flex gap-3">
               {!isBurning ? (
-                <button 
-                  onClick={startProcess}
+                <button
+                  onClick={handleStartClick}
                   className="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-black py-3.5 rounded-xl shadow-lg shadow-blue-200 dark:shadow-none flex items-center justify-center gap-2 transition-all active:scale-95 group"
                 >
-                  <Play size={18} fill="white" className="group-hover:scale-110 transition-transform" /> INICIAR
+                  <Play
+                    size={18}
+                    fill="white"
+                    className="group-hover:scale-110 transition-transform"
+                  />{' '}
+                  INICIAR
                 </button>
               ) : (
-                <button 
-                  onClick={() => { 
+                <button
+                  onClick={() => {
                     isBurningRef.current = false;
                     if (window.electronAPI) window.electronAPI.cancelBurn();
-                    setIsBurning(false); 
-                    setStatusText('Cancelado'); 
-                    addLog('Operação cancelada pelo utilizador.', 'error'); 
+                    setIsBurning(false);
+                    setStatusText('Cancelado');
+                    addLog('Operação cancelada pelo utilizador.', 'error');
                   }}
                   className="flex-1 bg-red-500 hover:bg-red-600 text-white font-black py-3.5 rounded-xl shadow-lg shadow-red-100 dark:shadow-none flex items-center justify-center gap-2 transition-all"
                 >
@@ -519,38 +735,310 @@ export default function App() {
         {/* Dynamic Log Drawer */}
         <AnimatePresence>
           {showLogs && (
-            <motion.div 
+            <motion.div
               initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 200, opacity: 1 }}
+              animate={{ height: 190, opacity: 1 }}
               exit={{ height: 0, opacity: 0 }}
-              className="mt-6 font-mono text-[10px] bg-gray-900 text-gray-300 rounded-xl p-3 overflow-y-auto border-2 border-gray-800 shadow-inner"
+              className="mt-5 font-mono text-[10px] bg-gray-900 text-gray-300 rounded-xl p-3 overflow-y-auto border-2 border-gray-800 shadow-inner"
               ref={logContainerRef}
             >
-              {logs.map(log => (
+              {logs.map((log) => (
                 <div key={log.id} className="mb-1 leading-relaxed">
                   <span className="text-gray-500">[{log.timestamp}]</span>{' '}
-                  <span className={
-                    log.type === 'success' ? 'text-green-400' : 
-                    log.type === 'warn' ? 'text-yellow-400' : 
-                    log.type === 'error' ? 'text-red-400 font-bold' : ''
-                  }>
+                  <span
+                    className={
+                      log.type === 'success'
+                        ? 'text-green-400'
+                        : log.type === 'warn'
+                          ? 'text-yellow-400'
+                          : log.type === 'error'
+                            ? 'text-red-400 font-bold'
+                            : ''
+                    }
+                  >
                     {log.message}
                   </span>
                 </div>
               ))}
-              {logs.length === 0 && <div className="text-center py-10 opacity-20 italic">A aguardar eventos de sistema...</div>}
+              {logs.length === 0 && (
+                <div className="text-center py-10 opacity-20 italic">
+                  A aguardar eventos de sistema...
+                </div>
+              )}
             </motion.div>
           )}
         </AnimatePresence>
 
-        <div className="mt-8 pt-4 border-t border-gray-100 dark:border-gray-800 flex items-center justify-between text-[10px] text-gray-400 font-black uppercase tracking-widest">
-            <div className="flex items-center gap-1.5"><ShieldCheck size={12} className="text-green-500" /> {isElectron ? 'Kernel Nativo' : 'Modo Simulação'}</div>
-            <div className="flex gap-4">
-                <span className="text-blue-500 cursor-help hover:underline">v5.0 PRO</span>
-                <span className="bg-gray-100 dark:bg-gray-800 px-2 py-0.5 rounded text-gray-500">Stable Build</span>
-            </div>
+        <div className="mt-6 pt-4 border-t border-gray-100 dark:border-gray-800 flex items-center justify-between text-[10px] text-gray-400 font-black uppercase tracking-widest">
+          <div className="flex items-center gap-1.5">
+            <ShieldCheck size={12} className="text-green-500" />{' '}
+            {isElectron ? 'Kernel Nativo' : 'Modo Simulação'}
+          </div>
+          <div className="flex gap-3 items-center">
+            <span className="text-blue-500">v{appVersion}</span>
+            <span className="bg-gray-100 dark:bg-gray-800 px-2 py-0.5 rounded text-gray-500">
+              Stable Build
+            </span>
+          </div>
         </div>
       </motion.div>
+
+      {/* Modal: Experiência do Utilizador Windows (Estilo Rufus) */}
+      <AnimatePresence>
+        {showWinModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-[2px] p-4"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 8 }}
+              className="w-full max-w-[500px] bg-white dark:bg-[#1e293b] border border-gray-200 dark:border-gray-700 rounded-xl shadow-2xl overflow-hidden"
+            >
+              {/* Modal Title Bar */}
+              <div className="flex items-center justify-between px-4 py-3 bg-gray-50 dark:bg-[#0f172a] border-b border-gray-200 dark:border-gray-800">
+                <span className="text-xs font-bold text-gray-800 dark:text-gray-100">
+                  Experiência do Utilizador Windows
+                </span>
+                <button
+                  onClick={() => setShowWinModal(false)}
+                  className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 p-1 rounded"
+                  aria-label="Fechar"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              {/* Modal Body */}
+              <div className="p-4 flex gap-3.5 max-h-[75vh] overflow-y-auto">
+                <div className="shrink-0 pt-0.5">
+                  <div className="w-9 h-9 rounded-full bg-blue-600 text-white flex items-center justify-center shadow">
+                    <HelpCircle size={22} />
+                  </div>
+                </div>
+
+                <div className="flex-1 space-y-2.5 text-[12px] text-gray-800 dark:text-gray-200">
+                  <p className="font-semibold text-gray-900 dark:text-gray-100 mb-2">
+                    Personalizar instalação do Windows?
+                  </p>
+
+                  {/* 1. Bypass 4GB RAM, Secure Boot, TPM 2.0 */}
+                  <label
+                    className="flex items-start gap-2 cursor-pointer select-none leading-snug"
+                    title="Adiciona chaves LabConfig (BypassTPMCheck, BypassSecureBootCheck, BypassRAMCheck, BypassStorageCheck, BypassCPUCheck) na instalação."
+                  >
+                    <input
+                      type="checkbox"
+                      checked={winOptions.bypassHardware}
+                      onChange={(e) =>
+                        setWinOptions((prev) => ({ ...prev, bypassHardware: e.target.checked }))
+                      }
+                      className="mt-0.5 accent-blue-600 rounded"
+                    />
+                    <span>
+                      Remover o requisito de 4 GB ou mais de RAM, Arranque Seguro e TPM 2.0
+                    </span>
+                  </label>
+
+                  {/* 2. Bypass Microsoft Online Account */}
+                  <label
+                    className="flex items-start gap-2 cursor-pointer select-none leading-snug"
+                    title="Ativa BypassNRO e oculta o ecrã obrigatório de conta Microsoft online durante a configuração inicial (OOBE)."
+                  >
+                    <input
+                      type="checkbox"
+                      checked={winOptions.bypassNRO}
+                      onChange={(e) =>
+                        setWinOptions((prev) => ({ ...prev, bypassNRO: e.target.checked }))
+                      }
+                      className="mt-0.5 accent-blue-600 rounded"
+                    />
+                    <span>Remover o requisito de uma conta Microsoft online</span>
+                  </label>
+
+                  {/* 3. Create local account */}
+                  <div
+                    className="flex items-center gap-2 flex-wrap leading-snug"
+                    title="Cria automaticamente uma conta local de administrador sem palavra-passe e sem expiração."
+                  >
+                    <label className="flex items-center gap-2 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={winOptions.createLocalAccount}
+                        onChange={(e) =>
+                          setWinOptions((prev) => ({
+                            ...prev,
+                            createLocalAccount: e.target.checked,
+                          }))
+                        }
+                        className="accent-blue-600 rounded"
+                      />
+                      <span>Criar uma conta local com o nome de utilizador:</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={winOptions.localUsername}
+                      onChange={(e) =>
+                        setWinOptions((prev) => ({ ...prev, localUsername: e.target.value }))
+                      }
+                      disabled={!winOptions.createLocalAccount}
+                      placeholder="Utilizador"
+                      maxLength={20}
+                      className="w-32 px-2 py-0.5 text-xs bg-white dark:bg-[#334155] border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:opacity-50"
+                    />
+                  </div>
+
+                  {/* 4. Copy regional settings */}
+                  <label
+                    className="flex items-start gap-2 cursor-pointer select-none leading-snug"
+                    title="Copiar as definições regionais deste computador (teclado, fuso horário, moeda), em vez de solicitar a confirmação do utilizador."
+                  >
+                    <input
+                      type="checkbox"
+                      checked={winOptions.copyRegionalSettings}
+                      onChange={(e) =>
+                        setWinOptions((prev) => ({
+                          ...prev,
+                          copyRegionalSettings: e.target.checked,
+                        }))
+                      }
+                      className="mt-0.5 accent-blue-600 rounded"
+                    />
+                    <span>Definir as opções regionais com os mesmos valores deste utilizador</span>
+                  </label>
+
+                  {/* 5. Disable data collection */}
+                  <label
+                    className="flex items-start gap-2 cursor-pointer select-none leading-snug"
+                    title="Suprime as perguntas sobre privacidade no OOBE (ProtectYourPC=3) e desativa telemetria via política."
+                  >
+                    <input
+                      type="checkbox"
+                      checked={winOptions.disableDataCollection}
+                      onChange={(e) =>
+                        setWinOptions((prev) => ({
+                          ...prev,
+                          disableDataCollection: e.target.checked,
+                        }))
+                      }
+                      className="mt-0.5 accent-blue-600 rounded"
+                    />
+                    <span>Desativar a recolha de dados (suprime as perguntas sobre privacidade)</span>
+                  </label>
+
+                  {/* 6. Disable automatic BitLocker encryption */}
+                  <label
+                    className="flex items-start gap-2 cursor-pointer select-none leading-snug"
+                    title="Define PreventDeviceEncryption=1 para impedir que o Windows encripte automaticamente o disco com BitLocker."
+                  >
+                    <input
+                      type="checkbox"
+                      checked={winOptions.disableBitLocker}
+                      onChange={(e) =>
+                        setWinOptions((prev) => ({
+                          ...prev,
+                          disableBitLocker: e.target.checked,
+                        }))
+                      }
+                      className="mt-0.5 accent-blue-600 rounded"
+                    />
+                    <span>Desativar a encriptação automática BitLocker</span>
+                  </label>
+
+                  {/* 7. QoL improvements */}
+                  <label
+                    className="flex items-start gap-2 cursor-pointer select-none leading-snug"
+                    title="Desativa políticas e instalações forçadas do Copilot, OneDrive, novo Outlook, DevHome, widgets e sugestões no Windows."
+                  >
+                    <input
+                      type="checkbox"
+                      checked={winOptions.qolImprovements}
+                      onChange={(e) =>
+                        setWinOptions((prev) => ({
+                          ...prev,
+                          qolImprovements: e.target.checked,
+                        }))
+                      }
+                      className="mt-0.5 accent-blue-600 rounded"
+                    />
+                    <span>
+                      Melhorias na QoL (não forçar o Copilot, o OneDrive, o Outlook, etc.)
+                    </span>
+                  </label>
+
+                  {/* 8. Windows UEFI CA 2023 signed bootloaders */}
+                  <label
+                    className="flex items-start gap-2 cursor-pointer select-none leading-snug"
+                    title="Substitui os carregadores EFI pelos ficheiros assinados com 'Windows UEFI CA 2023' (bootmgfw_EX.efi), caso estejam disponíveis na imagem."
+                  >
+                    <input
+                      type="checkbox"
+                      checked={winOptions.useUefiCa2023}
+                      onChange={(e) =>
+                        setWinOptions((prev) => ({
+                          ...prev,
+                          useUefiCa2023: e.target.checked,
+                        }))
+                      }
+                      className="mt-0.5 accent-blue-600 rounded"
+                    />
+                    <span>
+                      Utilizar carregadores de arranque assinados pelo &apos;Windows UEFI CA
+                      2023&apos; (requer um sistema de destino compatível)
+                    </span>
+                  </label>
+
+                  {/* 9. Apply SkuSiPolicy.p7b (KB5042562) */}
+                  <label
+                    className="flex items-start gap-2 cursor-pointer select-none leading-snug"
+                    title="Aplica o ficheiro de política de integridade SkuSiPolicy.p7b (KB5042562 / mitigação BlackLotus) na partição EFI e na instalação do Windows."
+                  >
+                    <input
+                      type="checkbox"
+                      checked={winOptions.applySkuSiPolicy}
+                      onChange={(e) =>
+                        setWinOptions((prev) => ({
+                          ...prev,
+                          applySkuSiPolicy: e.target.checked,
+                        }))
+                      }
+                      className="mt-0.5 accent-blue-600 rounded"
+                    />
+                    <span>Aplicar o ficheiro SkuSiPolicy.p7b na instalação (ver KB5042562)</span>
+                  </label>
+                </div>
+              </div>
+
+              {/* Modal Footer */}
+              <div className="flex items-center justify-end gap-2 px-4 py-3 bg-gray-50 dark:bg-[#0f172a] border-t border-gray-200 dark:border-gray-800">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (modalMode === 'burn') {
+                      confirmAndBurn(winOptions);
+                    } else {
+                      setShowWinModal(false);
+                    }
+                  }}
+                  className="px-6 py-1.5 text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white rounded-md shadow-sm transition-all"
+                >
+                  OK
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowWinModal(false)}
+                  className="px-5 py-1.5 text-xs font-semibold bg-white dark:bg-[#334155] hover:bg-gray-100 dark:hover:bg-[#475569] text-gray-700 dark:text-gray-200 border border-gray-300 dark:border-gray-600 rounded-md transition-all"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

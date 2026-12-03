@@ -6,6 +6,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   /** Informação da plataforma */
   platform: process.platform,
 
+  /** Informação do sistema (utilizador atual, versão da app, etc.) */
+  getSystemInfo: () => ipcRenderer.invoke('get-system-info'),
+
   /** Lista as drives USB disponíveis no sistema */
   listDrives: () => ipcRenderer.invoke('list-drives'),
 
@@ -24,7 +27,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
 
   /** Remove o callback de progresso */
-  offProgress: (callback) => {
+  offProgress: () => {
     ipcRenderer.removeAllListeners('burn-progress');
   },
 });
