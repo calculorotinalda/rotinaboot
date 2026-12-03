@@ -119,7 +119,7 @@ export default function App() {
   const [winOptions, setWinOptions] = useState<WindowsCustomOptions>(DEFAULT_WINDOWS_OPTIONS);
   const [showWinModal, setShowWinModal] = useState(false);
   const [modalMode, setModalMode] = useState<'configure' | 'burn'>('burn');
-  const [appVersion, setAppVersion] = useState('1.1.0');
+  const [appVersion, setAppVersion] = useState('1.1.2');
 
   // App State
   const [isBurning, setIsBurning] = useState(false);

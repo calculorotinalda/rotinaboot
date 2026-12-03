@@ -442,58 +442,78 @@ async function burnWindows({
     .substring(0, 11)
     .trim() || 'BOOTUSB';
 
-  const diskpartScript =
-    partitionScheme === 'GPT'
-      ? [
-          'rescan',
-          `select disk ${diskNumber}`,
-          'clean',
-          'convert gpt',
-          'create partition primary',
-          `format fs=${fsType} label="${labelSafe}" quick`,
-          'assign',
-          'exit',
-        ].join('\r\n')
-      : [
-          'rescan',
-          `select disk ${diskNumber}`,
-          'clean',
-          'convert mbr',
-          'create partition primary',
-          `format fs=${fsType} label="${labelSafe}" quick`,
-          'select partition 1',
-          'active',
-          'assign',
-          'exit',
-        ].join('\r\n');
+  sendProgress(12, `A limpar e formatar unidade USB (Disco ${diskNumber}, ${partitionScheme}/${fsType})...`, 'info');
 
-  const scriptPath = path.join(os.tmpdir(), `rotinaboot_diskpart_${Date.now()}.txt`);
-  fs.writeFileSync(scriptPath, diskpartScript, 'ascii');
-
-  sendProgress(12, 'A formatar unidade USB via Diskpart...', 'info');
-
+  let driveLetter = null;
   try {
-    await new Promise((resolve, reject) => {
-      burnProcess = execFile(
-        getDiskpartExe(),
-        ['/s', scriptPath],
-        { timeout: 180000, windowsHide: true },
-        (err, stdout, stderr) => {
-          burnProcess = null;
-          if (cancelRequested) return reject(new Error('Cancelado'));
-          if (err) {
-            return reject(
-              new Error(`Diskpart falhou: ${(stderr || stdout || err.message).trim()}`)
-            );
-          }
-          resolve();
-        }
-      );
+    driveLetter = await formatWindowsUsbDrive({
+      diskNumber: Number(diskNumber),
+      partitionScheme,
+      fileSystem: fsType,
+      volumeLabel: labelSafe,
     });
-  } finally {
+  } catch (psErr) {
+    if (cancelRequested) {
+      sendProgress(0, 'Operação cancelada.', 'error', true);
+      return;
+    }
+
+    // Fallback: limpar com diskpart e voltar a inicializar via PowerShell Storage API
+    sendProgress(
+      16,
+      `Aviso: a tentar limpeza profunda com Diskpart (${psErr.message})...`,
+      'warn'
+    );
+
+    const cleanScript = [
+      'rescan',
+      `select disk ${diskNumber}`,
+      'attributes disk clear readonly',
+      'clean',
+      'exit',
+    ].join('\r\n');
+    const scriptPath = path.join(os.tmpdir(), `rotinaboot_clean_${Date.now()}.txt`);
+    fs.writeFileSync(scriptPath, cleanScript, 'ascii');
+
     try {
-      fs.unlinkSync(scriptPath);
-    } catch {}
+      await new Promise((resolve, reject) => {
+        burnProcess = execFile(
+          getDiskpartExe(),
+          ['/s', scriptPath],
+          { timeout: 120000, windowsHide: true },
+          (err, stdout, stderr) => {
+            burnProcess = null;
+            if (cancelRequested) return reject(new Error('Cancelado'));
+            if (err) {
+              return reject(
+                new Error(`Diskpart clean falhou: ${(stderr || stdout || err.message).trim()}`)
+              );
+            }
+            resolve();
+          }
+        );
+      });
+    } finally {
+      try {
+        fs.unlinkSync(scriptPath);
+      } catch {}
+    }
+
+    if (cancelRequested) {
+      sendProgress(0, 'Operação cancelada.', 'error', true);
+      return;
+    }
+
+    await sleep(1500);
+    sendProgress(22, `A inicializar Disco ${diskNumber} como ${partitionScheme} e formatar (${fsType})...`, 'info');
+
+    driveLetter = await formatWindowsUsbDrive({
+      diskNumber: Number(diskNumber),
+      partitionScheme,
+      fileSystem: fsType,
+      volumeLabel: labelSafe,
+      skipClearIfRaw: true,
+    });
   }
 
   if (cancelRequested) {
@@ -501,14 +521,15 @@ async function burnWindows({
     return;
   }
 
-  sendProgress(28, 'Formatação concluída. A detetar letra da unidade...', 'success');
+  sendProgress(28, 'Formatação concluída. A verificar letra da unidade...', 'success');
 
-  // Aguardar até o Windows montar e atribuir letra à partição
-  let driveLetter = null;
-  for (let attempt = 0; attempt < 6; attempt++) {
-    await sleep(1500);
-    driveLetter = await findDriveLetter(diskNumber);
-    if (driveLetter) break;
+  // Garantir letra da unidade atribuída
+  if (!driveLetter) {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      await sleep(1200);
+      driveLetter = await findDriveLetter(diskNumber);
+      if (driveLetter) break;
+    }
   }
 
   if (!driveLetter) {
@@ -555,6 +576,95 @@ async function burnWindows({
   }
 
   sendProgress(100, 'Pen USB bootável criada com sucesso!', 'success', true);
+}
+
+// Formatar unidade USB via PowerShell Storage API (evita erro do Diskpart "The disk you specified is not MBR formatted")
+async function formatWindowsUsbDrive({
+  diskNumber,
+  partitionScheme,
+  fileSystem,
+  volumeLabel,
+  skipClearIfRaw = false,
+}) {
+  const style = partitionScheme === 'MBR' ? 'MBR' : 'GPT';
+  const safeLabel = String(volumeLabel || 'BOOTUSB').replace(/'/g, "''");
+  const script = `
+$ErrorActionPreference = 'Stop'
+$diskNum = ${Number(diskNumber)}
+$targetStyle = '${style}'
+$fsType = '${fileSystem}'
+$label = '${safeLabel}'
+
+Update-HostStorageCache -ErrorAction SilentlyContinue
+$disk = Get-Disk -Number $diskNum
+if ($disk.IsSystem -or $disk.IsBoot) {
+  throw "Proteção ativa: o Disco $diskNum é o disco do sistema."
+}
+if ($disk.IsOffline) {
+  Set-Disk -Number $diskNum -IsOffline $false
+}
+if ($disk.IsReadOnly) {
+  Set-Disk -Number $diskNum -IsReadOnly $false
+}
+
+# Limpar tabela de partições existente
+if ($disk.PartitionStyle -ne 'RAW') {
+  Clear-Disk -Number $diskNum -RemoveData -RemoveOEM -Confirm:$false
+  Start-Sleep -Milliseconds 1200
+  Update-Disk -Number $diskNum -ErrorAction SilentlyContinue
+} elseif (-not $${skipClearIfRaw ? 'true' : 'false'}) {
+  Update-Disk -Number $diskNum -ErrorAction SilentlyContinue
+}
+
+# Inicializar diretamente como GPT ou MBR
+$disk = Get-Disk -Number $diskNum
+if ($disk.PartitionStyle -eq 'RAW') {
+  Initialize-Disk -Number $diskNum -PartitionStyle $targetStyle -Confirm:$false
+  Start-Sleep -Milliseconds 800
+} elseif ($disk.PartitionStyle -ne $targetStyle) {
+  Clear-Disk -Number $diskNum -RemoveData -RemoveOEM -Confirm:$false
+  Start-Sleep -Milliseconds 1200
+  Initialize-Disk -Number $diskNum -PartitionStyle $targetStyle -Confirm:$false
+  Start-Sleep -Milliseconds 800
+}
+
+# Criar partição primária (respeitando limite 32GB de FAT32 nativo no Windows)
+$disk = Get-Disk -Number $diskNum
+$maxFat32 = [int64]34359738368
+$partParams = @{
+  DiskNumber        = $diskNum
+  AssignDriveLetter = $true
+}
+if ($fsType -eq 'FAT32' -and $disk.LargestFreeExtent -gt $maxFat32) {
+  $partParams['Size'] = [int64]34358689792
+} else {
+  $partParams['UseMaximumSize'] = $true
+}
+if ($targetStyle -eq 'MBR') {
+  $partParams['IsActive'] = $true
+}
+
+$part = New-Partition @partParams
+Start-Sleep -Milliseconds 1000
+
+$part = Get-Partition -DiskNumber $diskNum -PartitionNumber $part.PartitionNumber
+if (-not $part.DriveLetter) {
+  $part | Add-PartitionAccessPath -AssignDriveLetter
+  Start-Sleep -Milliseconds 800
+  $part = Get-Partition -DiskNumber $diskNum -PartitionNumber $part.PartitionNumber
+}
+
+Format-Volume -Partition $part -FileSystem $fsType -NewFileSystemLabel $label -Confirm:$false -Force | Out-Null
+Start-Sleep -Milliseconds 800
+
+if ($part.DriveLetter) {
+  [string]$part.DriveLetter
+}
+`;
+
+  const out = await runPowerShell(script, 180000);
+  const letter = (out || '').replace(/[^A-Za-z]/g, '').toUpperCase();
+  return letter.length === 1 ? letter : null;
 }
 
 // Encontrar letra da drive pelo número do disco
