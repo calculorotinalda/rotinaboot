@@ -10,6 +10,7 @@ export default defineConfig(({mode}) => {
     plugins: [react(), tailwindcss()],
     define: {
       'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY),
+      'import.meta.env.VITE_APP_EDITION': JSON.stringify(process.env.VITE_APP_EDITION || 'windows'),
     },
     resolve: {
       alias: {

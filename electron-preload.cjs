@@ -6,16 +6,22 @@ contextBridge.exposeInMainWorld('electronAPI', {
   /** Informação da plataforma */
   platform: process.platform,
 
-  /** Informação do sistema (utilizador atual, versão da app, etc.) */
+  /** Informação do sistema (utilizador atual, versão da app, edição windows/macos) */
   getSystemInfo: () => ipcRenderer.invoke('get-system-info'),
 
   /** Lista as drives USB disponíveis no sistema */
   listDrives: () => ipcRenderer.invoke('list-drives'),
 
-  /** Abre diálogo de seleção de ficheiro ISO e retorna o caminho */
+  /** Abre diálogo de seleção de ficheiro de imagem (.iso / .dmg) e retorna o caminho */
   selectIso: () => ipcRenderer.invoke('select-iso'),
 
-  /** Inicia a formatação e gravação da ISO na drive USB */
+  /** Abre diálogo de seleção de pasta EFI (OpenCore / Clover) */
+  selectEfiFolder: () => ipcRenderer.invoke('select-efi-folder'),
+
+  /** Inspeciona uma imagem macOS (.dmg / .iso) e devolve formato e tamanho real */
+  inspectMacosImage: (imagePath) => ipcRenderer.invoke('inspect-macos-image', imagePath),
+
+  /** Inicia a formatação e gravação da imagem na drive USB */
   formatAndBurn: (opts) => ipcRenderer.send('format-and-burn', opts),
 
   /** Cancela a operação em curso */

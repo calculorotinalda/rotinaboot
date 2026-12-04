@@ -1,0 +1,28 @@
+{
+  "appId": "com.rotinaboot.macos",
+  "productName": "RotinaBoot macOS",
+  "extraMetadata": {
+    "rotinabootEdition": "macos"
+  },
+  "directories": {
+    "output": "dist-electron"
+  },
+  "files": [
+    "dist/**/*",
+    "electron-main.cjs",
+    "electron-preload.cjs",
+    "macos-burner.cjs",
+    "public/icon-macos.ico"
+  ],
+  "win": {
+    "target": [
+      {
+        "target": "portable",
+        "arch": ["x64"]
+      }
+    ],
+    "icon": "public/icon-macos.ico",
+    "artifactName": "rotinaboot-macos-${version}.${ext}",
+    "requestedExecutionLevel": "requireAdministrator"
+  }
+}

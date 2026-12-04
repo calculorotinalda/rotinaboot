@@ -1,7 +1,7 @@
 {
   "name": "rotinaboot",
   "private": true,
-  "version": "1.1.2",
+  "version": "1.2.0",
   "main": "electron-main.cjs",
   "type": "module",
   "scripts": {
@@ -11,7 +11,9 @@
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
     "electron:dev": "electron .",
-    "electron:build": "npm run build && electron-builder build --windows"
+    "electron:build": "npm run build && electron-builder build --windows --config electron-builder.windows.json",
+    "electron:build:macos": "powershell -NoProfile -Command \"$env:VITE_APP_EDITION='macos'; npm run build; npx electron-builder build --windows --config electron-builder.macos.json\"",
+    "electron:build:all": "powershell -ExecutionPolicy Bypass -File ./build.ps1"
   },
   "build": {
     "appId": "com.rotinaboot.app",
@@ -23,7 +25,9 @@
       "dist/**/*",
       "electron-main.cjs",
       "electron-preload.cjs",
-      "public/icon.ico"
+      "macos-burner.cjs",
+      "public/icon.ico",
+      "public/icon-macos.ico"
     ],
     "win": {
       "target": "portable",

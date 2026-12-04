@@ -5,6 +5,17 @@ const path = require('path');
 const { execFile, spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
+const macosBurner = require('./macos-burner.cjs');
+
+// ─── Edição da Aplicação ('windows' | 'macos') ────────────────────────────────
+const pkgMeta = (() => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8'));
+  } catch {
+    return {};
+  }
+})();
+const APP_EDITION = process.env.ROTINABOOT_EDITION || pkgMeta.rotinabootEdition || 'windows';
 
 // ─── Estado Global ────────────────────────────────────────────────────────────
 let mainWindow = null;
@@ -97,7 +108,8 @@ function execFileAsync(file, args, options = {}) {
 
 // ─── Criação da Janela ────────────────────────────────────────────────────────
 function createWindow() {
-  const iconPath = path.join(__dirname, 'public', 'icon.ico');
+  const iconFile = APP_EDITION === 'macos' ? 'icon-macos.ico' : 'icon.ico';
+  const iconPath = path.join(__dirname, 'public', iconFile);
   const windowOpts = {
     width: 560,
     height: 860,
@@ -105,6 +117,7 @@ function createWindow() {
     minHeight: 740,
     resizable: true,
     autoHideMenuBar: true,
+    title: APP_EDITION === 'macos' ? 'RotinaBoot macOS' : 'RotinaBoot Pro',
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
@@ -151,6 +164,7 @@ ipcMain.handle('get-system-info', async () => {
     username,
     version: app.getVersion(),
     platform: process.platform,
+    edition: APP_EDITION,
   };
 });
 
@@ -332,15 +346,52 @@ async function listUnixUsbDrives() {
   }
 }
 
-// ─── IPC: Selecionar ficheiro ISO ─────────────────────────────────────────────
+// ─── IPC: Selecionar ficheiro ISO / DMG ───────────────────────────────────────
 ipcMain.handle('select-iso', async () => {
+  const isMacEdition = APP_EDITION === 'macos';
   const result = await dialog.showOpenDialog(mainWindow, {
-    title: 'Selecionar Imagem ISO',
-    filters: [{ name: 'Imagens de Disco', extensions: ['iso', 'img'] }],
+    title: isMacEdition ? 'Selecionar Imagem macOS (.dmg / .iso)' : 'Selecionar Imagem ISO',
+    filters: isMacEdition
+      ? [
+          { name: 'Imagens macOS (.dmg, .iso, .img, .cdr)', extensions: ['dmg', 'iso', 'img', 'cdr', 'raw'] },
+          { name: 'Todos os ficheiros', extensions: ['*'] },
+        ]
+      : [{ name: 'Imagens de Disco', extensions: ['iso', 'img'] }],
     properties: ['openFile'],
   });
   if (result.canceled || result.filePaths.length === 0) return null;
   return result.filePaths[0];
+});
+
+// ─── IPC: Selecionar pasta EFI (OpenCore / Clover) ────────────────────────────
+ipcMain.handle('select-efi-folder', async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Selecionar Pasta EFI (OpenCore / Clover)',
+    properties: ['openDirectory'],
+  });
+  if (result.canceled || result.filePaths.length === 0) return null;
+  return result.filePaths[0];
+});
+
+// ─── IPC: Inspecionar imagem macOS (.dmg / .iso) ──────────────────────────────
+ipcMain.handle('inspect-macos-image', async (_event, imagePath) => {
+  try {
+    if (!imagePath || !fs.existsSync(imagePath)) return null;
+    const info = macosBurner.inspectMacosImage(imagePath);
+    return {
+      fileName: info.fileName,
+      ext: info.ext,
+      fileSize: info.fileSize,
+      uncompressedSize: info.uncompressedSize,
+      format: info.format,
+      formatLabel: info.formatLabel,
+      codecs: info.codecs,
+      partitions: info.partitions,
+      nativeZlibStreamSupported: info.nativeZlibStreamSupported,
+    };
+  } catch (err) {
+    return { error: err.message || String(err) };
+  }
 });
 
 // ─── IPC: Cancelar operação ───────────────────────────────────────────────────
@@ -353,7 +404,7 @@ ipcMain.on('cancel-burn', () => {
   }
 });
 
-// ─── IPC: Formatar e Gravar ISO na Pen USB ────────────────────────────────────
+// ─── IPC: Formatar e Gravar ISO / DMG na Pen USB ──────────────────────────────
 ipcMain.on('format-and-burn', async (_event, opts) => {
   const {
     isoPath,
@@ -363,21 +414,24 @@ ipcMain.on('format-and-burn', async (_event, opts) => {
     fileSystem,
     volumeLabel,
     windowsOptions,
+    macosOptions,
+    edition,
   } = opts;
   cancelRequested = false;
 
   const isWindows = process.platform === 'win32';
+  const targetEdition = edition || APP_EDITION;
 
   try {
     if (!fs.existsSync(isoPath)) {
-      sendProgress(0, `Erro: Ficheiro ISO não encontrado: ${isoPath}`, 'error', true);
+      sendProgress(0, `Erro: Ficheiro de imagem não encontrado: ${isoPath}`, 'error', true);
       return;
     }
 
-    sendProgress(2, 'A verificar ISO...', 'info');
+    sendProgress(2, 'A verificar imagem...', 'info');
     const isoStat = fs.statSync(isoPath);
     const isoSizeMB = (isoStat.size / (1024 * 1024)).toFixed(0);
-    sendProgress(5, `ISO verificada: ${isoSizeMB} MB`, 'success');
+    sendProgress(5, `Imagem verificada: ${isoSizeMB} MB`, 'success');
 
     if (cancelRequested) {
       sendProgress(0, 'Operação cancelada.', 'error', true);
@@ -385,15 +439,25 @@ ipcMain.on('format-and-burn', async (_event, opts) => {
     }
 
     if (isWindows) {
-      await burnWindows({
-        isoPath,
-        drivePath,
-        partitionScheme,
-        targetSystem,
-        fileSystem,
-        volumeLabel,
-        windowsOptions: windowsOptions || {},
-      });
+      if (targetEdition === 'macos' || path.extname(isoPath).toLowerCase() === '.dmg') {
+        await burnMacosWindows({
+          imagePath: isoPath,
+          drivePath,
+          fileSystem,
+          volumeLabel,
+          macosOptions: macosOptions || {},
+        });
+      } else {
+        await burnWindows({
+          isoPath,
+          drivePath,
+          partitionScheme,
+          targetSystem,
+          fileSystem,
+          volumeLabel,
+          windowsOptions: windowsOptions || {},
+        });
+      }
     } else {
       await burnUnix({
         isoPath,
@@ -407,6 +471,189 @@ ipcMain.on('format-and-burn', async (_event, opts) => {
     sendProgress(0, `Erro fatal: ${err.message || err}`, 'error', true);
   }
 });
+
+// ─── Windows -> macOS (.dmg / .iso): Gravação Raw / UDIF ou Modo Híbrido ──────
+async function burnMacosWindows({
+  imagePath,
+  drivePath,
+  fileSystem,
+  volumeLabel,
+  macosOptions,
+}) {
+  const diskNumber = String(drivePath || '').replace(/\D/g, '');
+  if (!diskNumber) {
+    sendProgress(
+      0,
+      `Erro: Não foi possível extrair o número do disco de: ${drivePath}`,
+      'error',
+      true
+    );
+    return;
+  }
+
+  const writeMode = macosOptions.writeMode || 'raw'; // 'raw' | 'extract'
+  const autoDecompressDmg = macosOptions.autoDecompressDmg !== false;
+  const verifyWrite = Boolean(macosOptions.verifyWrite);
+  const createEfiPartition = macosOptions.createEfiPartition !== false;
+  const injectEfi = Boolean(macosOptions.injectEfi && macosOptions.efiFolderPath);
+  const efiFolderPath = macosOptions.efiFolderPath || '';
+
+  const imageInfo = macosBurner.inspectMacosImage(imagePath);
+  sendProgress(
+    7,
+    `Formato detetado: ${imageInfo.formatLabel} (${(imageInfo.uncompressedSize / 1024 ** 3).toFixed(2)} GB)`,
+    'info'
+  );
+
+  if (writeMode === 'extract') {
+    // Modo Híbrido: GPT + Partição EFI (FAT32) + Partição Principal (exFAT/FAT32)
+    sendProgress(
+      12,
+      `Modo Híbrido macOS: a criar GPT${createEfiPartition ? ' + ESP 200MB' : ''} + ${fileSystem} no Disco ${diskNumber}...`,
+      'info'
+    );
+
+    const driveLetter = await macosBurner.formatHybridMacosUsb({
+      diskNumber: Number(diskNumber),
+      fileSystem,
+      volumeLabel,
+      createEfiPartition,
+      runPowerShell,
+    });
+
+    if (!driveLetter) {
+      sendProgress(0, 'Erro: Não foi possível detetar a letra da unidade formatada.', 'error', true);
+      return;
+    }
+
+    sendProgress(32, `Unidade macOS pronta em ${driveLetter}:\\. A extrair imagem...`, 'success');
+
+    let copied = false;
+    if (path.extname(imagePath).toLowerCase() === '.iso') {
+      copied = await mountAndCopy(imagePath, driveLetter, fileSystem);
+    }
+    if (!copied) {
+      if (cancelRequested) {
+        sendProgress(0, 'Operação cancelada.', 'error', true);
+        return;
+      }
+      const extractedOk = await extractISODirect(imagePath, driveLetter, fileSystem);
+      if (!extractedOk) return;
+    }
+
+    if (injectEfi && !cancelRequested) {
+      await macosBurner.injectEfiFolderToUsb({
+        diskNumber: Number(diskNumber),
+        efiFolderPath,
+        runPowerShell,
+        sendProgress,
+      });
+    }
+
+    if (!cancelRequested) {
+      sendProgress(100, 'Pen USB macOS (Modo Híbrido) criada com sucesso!', 'success', true);
+    }
+    return;
+  }
+
+  // ── Modo Raw / Bloco-a-Bloco (Recomendado para .dmg e .iso de macOS) ──
+  const devicePath = `\\\\.\\PhysicalDrive${diskNumber}`;
+  const diskSizeBytes = await macosBurner.prepareDiskForRawWrite({
+    diskNumber: Number(diskNumber),
+    runPowerShell,
+    getDiskpartExe,
+    sendProgress,
+  });
+
+  if (cancelRequested) {
+    sendProgress(0, 'Operação cancelada.', 'error', true);
+    return;
+  }
+
+  // Aguardar libertação de handles pelo Windows após limpar o disco
+  await sleep(1200);
+
+  let cleanupPath = null;
+  try {
+    if (imageInfo.format === 'udif-dmg' && autoDecompressDmg) {
+      if (imageInfo.nativeZlibStreamSupported) {
+        sendProgress(
+          18,
+          `A descomprimir UDIF .DMG em fluxo direto para Disco ${diskNumber}...`,
+          'info'
+        );
+        await macosBurner.streamUdifDmgToDisk({
+          imageInfo,
+          devicePath,
+          diskSizeBytes,
+          verifyWrite,
+          sendProgress,
+          isCancelled: () => cancelRequested,
+        });
+      } else {
+        const converted = await macosBurner.convertExoticDmgToRaw({
+          imagePath,
+          findSevenZip,
+          sendProgress,
+          setBurnProcess: (p) => {
+            burnProcess = p;
+          },
+          isCancelled: () => cancelRequested,
+        });
+        cleanupPath = converted.cleanupPath;
+        await macosBurner.streamRawFileToDisk({
+          sourcePath: converted.rawPath,
+          devicePath,
+          diskSizeBytes,
+          verifyWrite,
+          sendProgress,
+          isCancelled: () => cancelRequested,
+        });
+      }
+    } else {
+      sendProgress(18, `A gravar imagem bloco-a-bloco para Disco ${diskNumber}...`, 'info');
+      await macosBurner.streamRawFileToDisk({
+        sourcePath: imagePath,
+        devicePath,
+        diskSizeBytes,
+        verifyWrite,
+        sendProgress,
+        isCancelled: () => cancelRequested,
+      });
+    }
+  } finally {
+    if (cleanupPath) {
+      try {
+        fs.rmSync(cleanupPath, { recursive: true, force: true });
+      } catch {}
+    }
+  }
+
+  if (cancelRequested) {
+    sendProgress(0, 'Operação cancelada.', 'error', true);
+    return;
+  }
+
+  // Atualizar cache de disco do Windows após escrita raw
+  sendProgress(96, 'A atualizar tabela de partições do sistema...', 'info');
+  try {
+    await runPowerShell(
+      `Update-HostStorageCache -ErrorAction SilentlyContinue; Update-Disk -Number ${Number(diskNumber)} -ErrorAction SilentlyContinue`,
+      20000
+    );
+  } catch {}
+
+  if (injectEfi) {
+    await macosBurner.injectEfiFolderToUsb({
+      diskNumber: Number(diskNumber),
+      efiFolderPath,
+      runPowerShell,
+      sendProgress,
+    });
+  }
+
+  sendProgress(100, 'Pen USB macOS criada com sucesso!', 'success', true);
+}
 
 // ─── Windows: Diskpart + Montagem/Extração + Personalização Windows ──────────
 async function burnWindows({

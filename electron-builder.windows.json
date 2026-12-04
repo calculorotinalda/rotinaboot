@@ -1,0 +1,28 @@
+{
+  "appId": "com.rotinaboot.app",
+  "productName": "RotinaBoot",
+  "extraMetadata": {
+    "rotinabootEdition": "windows"
+  },
+  "directories": {
+    "output": "dist-electron"
+  },
+  "files": [
+    "dist/**/*",
+    "electron-main.cjs",
+    "electron-preload.cjs",
+    "macos-burner.cjs",
+    "public/icon.ico"
+  ],
+  "win": {
+    "target": [
+      {
+        "target": "portable",
+        "arch": ["x64"]
+      }
+    ],
+    "icon": "public/icon.ico",
+    "artifactName": "RotinaBoot ${version}.${ext}",
+    "requestedExecutionLevel": "requireAdministrator"
+  }
+}
