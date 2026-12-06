@@ -1,7 +1,7 @@
 {
   "name": "rotinaboot",
   "private": true,
-  "version": "1.2.0",
+  "version": "1.2.1",
   "main": "electron-main.cjs",
   "type": "module",
   "scripts": {
@@ -27,7 +27,8 @@
       "electron-preload.cjs",
       "macos-burner.cjs",
       "public/icon.ico",
-      "public/icon-macos.ico"
+      "public/icon-macos.ico",
+      "templates/autounattend-win11-onboarding.xml"
     ],
     "win": {
       "target": "portable",

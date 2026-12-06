@@ -12,7 +12,8 @@
     "electron-main.cjs",
     "electron-preload.cjs",
     "macos-burner.cjs",
-    "public/icon.ico"
+    "public/icon.ico",
+    "templates/autounattend-win11-onboarding.xml"
   ],
   "win": {
     "target": [

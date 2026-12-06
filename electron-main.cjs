@@ -1678,7 +1678,8 @@ async function applyWindowsCustomizations(driveLetter, windowsOptions) {
   if (!windowsOptions || typeof windowsOptions !== 'object') return;
 
   const anySelected = Boolean(
-    windowsOptions.bypassHardware ||
+    windowsOptions.bypassWin11Onboarding ||
+      windowsOptions.bypassHardware ||
       windowsOptions.bypassNRO ||
       (windowsOptions.createLocalAccount && String(windowsOptions.localUsername || '').trim()) ||
       windowsOptions.copyRegionalSettings ||
@@ -1711,6 +1712,22 @@ async function applyWindowsCustomizations(driveLetter, windowsOptions) {
 
   if (windowsOptions.useUefiCa2023) {
     await applyUefiCa2023Bootloaders(usbRoot, arch);
+  }
+
+  if (windowsOptions.bypassWin11Onboarding) {
+    const templatePath = path.join(__dirname, 'templates', 'autounattend-win11-onboarding.xml');
+    if (!fs.existsSync(templatePath)) {
+      throw new Error(`Modelo autounattend.xml não encontrado em: ${templatePath}`);
+    }
+    const unattendPath = path.join(usbRoot, 'autounattend.xml');
+    const rawTemplate = fs.readFileSync(templatePath);
+    fs.writeFileSync(unattendPath, rawTemplate);
+    sendProgress(
+      95,
+      `Ficheiro autounattend.xml (Bypass Windows 11 onboarding) copiado para ${unattendPath}`,
+      'success'
+    );
+    return;
   }
 
   let regional = null;

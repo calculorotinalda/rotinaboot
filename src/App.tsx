@@ -57,6 +57,7 @@ interface WindowsCustomOptions {
   qolImprovements: boolean;
   useUefiCa2023: boolean;
   applySkuSiPolicy: boolean;
+  bypassWin11Onboarding: boolean;
 }
 
 interface MacosCustomOptions {
@@ -128,6 +129,7 @@ const DEFAULT_WINDOWS_OPTIONS: WindowsCustomOptions = {
   qolImprovements: false,
   useUefiCa2023: false,
   applySkuSiPolicy: false,
+  bypassWin11Onboarding: false,
 };
 
 const DEFAULT_MACOS_OPTIONS: MacosCustomOptions = {
@@ -168,7 +170,7 @@ export default function App() {
   const [macOptions, setMacOptions] = useState<MacosCustomOptions>(DEFAULT_MACOS_OPTIONS);
   const [showOptionsModal, setShowOptionsModal] = useState(false);
   const [modalMode, setModalMode] = useState<'configure' | 'burn'>('burn');
-  const [appVersion, setAppVersion] = useState('1.2.0');
+  const [appVersion, setAppVersion] = useState('1.2.1');
 
   // App State
   const [isBurning, setIsBurning] = useState(false);
@@ -184,6 +186,7 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const activeWinOptionsCount = [
+    winOptions.bypassWin11Onboarding,
     winOptions.bypassHardware,
     winOptions.bypassNRO,
     winOptions.createLocalAccount && Boolean(winOptions.localUsername.trim()),
@@ -420,6 +423,9 @@ export default function App() {
       }
       customSummary = `\nOpções macOS:\n${activeLabels.join('\n')}\n`;
     } else {
+      if (winOptions.bypassWin11Onboarding) {
+        activeLabels.push('• Bypass Windows 11 onboarding (autounattend.xml na raiz da USB)');
+      }
       if (winOptions.bypassHardware) activeLabels.push('• Remover requisito 4GB RAM, Arranque Seguro e TPM 2.0');
       if (winOptions.bypassNRO) activeLabels.push('• Remover requisito de conta Microsoft online');
       if (winOptions.createLocalAccount && winOptions.localUsername.trim()) {
@@ -1153,16 +1159,25 @@ export default function App() {
 
                     {/* 1. Bypass 4GB RAM, Secure Boot, TPM 2.0 */}
                     <label
-                      className="flex items-start gap-2 cursor-pointer select-none leading-snug"
-                      title="Adiciona chaves LabConfig (BypassTPMCheck, BypassSecureBootCheck, BypassRAMCheck, BypassStorageCheck, BypassCPUCheck) na instalação."
+                      className={`flex items-start gap-2 select-none leading-snug ${
+                        winOptions.bypassWin11Onboarding
+                          ? 'opacity-50 cursor-not-allowed'
+                          : 'cursor-pointer'
+                      }`}
+                      title={
+                        winOptions.bypassWin11Onboarding
+                          ? 'Desativado automaticamente enquanto "Bypass Windows 11 onboarding" estiver ativo (já incluído no autounattend.xml).'
+                          : 'Adiciona chaves LabConfig (BypassTPMCheck, BypassSecureBootCheck, BypassRAMCheck, BypassStorageCheck, BypassCPUCheck) na instalação.'
+                      }
                     >
                       <input
                         type="checkbox"
                         checked={winOptions.bypassHardware}
+                        disabled={winOptions.bypassWin11Onboarding}
                         onChange={(e) =>
                           setWinOptions((prev) => ({ ...prev, bypassHardware: e.target.checked }))
                         }
-                        className="mt-0.5 accent-blue-600 rounded"
+                        className="mt-0.5 accent-blue-600 rounded disabled:cursor-not-allowed"
                       />
                       <span>
                         Remover o requisito de 4 GB ou mais de RAM, Arranque Seguro e TPM 2.0
@@ -1187,20 +1202,31 @@ export default function App() {
 
                     {/* 3. Create local account */}
                     <div
-                      className="flex items-center gap-2 flex-wrap leading-snug"
-                      title="Cria automaticamente uma conta local de administrador sem palavra-passe e sem expiração."
+                      className={`flex items-center gap-2 flex-wrap leading-snug ${
+                        winOptions.bypassWin11Onboarding ? 'opacity-50' : ''
+                      }`}
+                      title={
+                        winOptions.bypassWin11Onboarding
+                          ? 'Desativado automaticamente enquanto "Bypass Windows 11 onboarding" estiver ativo (cria contas Admin/User automaticamente).'
+                          : 'Cria automaticamente uma conta local de administrador sem palavra-passe e sem expiração.'
+                      }
                     >
-                      <label className="flex items-center gap-2 cursor-pointer select-none">
+                      <label
+                        className={`flex items-center gap-2 select-none ${
+                          winOptions.bypassWin11Onboarding ? 'cursor-not-allowed' : 'cursor-pointer'
+                        }`}
+                      >
                         <input
                           type="checkbox"
                           checked={winOptions.createLocalAccount}
+                          disabled={winOptions.bypassWin11Onboarding}
                           onChange={(e) =>
                             setWinOptions((prev) => ({
                               ...prev,
                               createLocalAccount: e.target.checked,
                             }))
                           }
-                          className="accent-blue-600 rounded"
+                          className="accent-blue-600 rounded disabled:cursor-not-allowed"
                         />
                         <span>Criar uma conta local com o nome de utilizador:</span>
                       </label>
@@ -1210,7 +1236,9 @@ export default function App() {
                         onChange={(e) =>
                           setWinOptions((prev) => ({ ...prev, localUsername: e.target.value }))
                         }
-                        disabled={!winOptions.createLocalAccount}
+                        disabled={
+                          winOptions.bypassWin11Onboarding || !winOptions.createLocalAccount
+                        }
                         placeholder="Utilizador"
                         maxLength={20}
                         className="w-32 px-2 py-0.5 text-xs bg-white dark:bg-[#334155] border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:opacity-50"
@@ -1337,6 +1365,34 @@ export default function App() {
                       />
                       <span>Aplicar o ficheiro SkuSiPolicy.p7b na instalação (ver KB5042562)</span>
                     </label>
+
+                    {/* 10. Bypass Windows 11 onboarding (autounattend.xml completo na raiz da USB) */}
+                    <div className="pt-2 mt-1 border-t border-gray-100 dark:border-gray-800">
+                      <label
+                        className="flex items-start gap-2 cursor-pointer select-none leading-snug font-semibold text-blue-700 dark:text-blue-300"
+                        title="Cria o ficheiro autounattend.xml completo na raiz da unidade USB (bypass TPM/RAM/Secure Boot, BypassNRO, contas Admin/User, AutoLogon, pt-PT e remoção de bloatware). Desativa automaticamente as opções de requisitos de hardware e conta local."
+                      >
+                        <input
+                          type="checkbox"
+                          checked={winOptions.bypassWin11Onboarding}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setWinOptions((prev) => ({
+                              ...prev,
+                              bypassWin11Onboarding: checked,
+                              ...(checked
+                                ? {
+                                    bypassHardware: false,
+                                    createLocalAccount: false,
+                                  }
+                                : {}),
+                            }));
+                          }}
+                          className="mt-0.5 accent-blue-600 rounded"
+                        />
+                        <span>Bypass Windows 11 onboarding</span>
+                      </label>
+                    </div>
                   </div>
                 )}
               </div>
