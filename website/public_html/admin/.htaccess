@@ -1,0 +1,10 @@
+# Restrição estrita por IP ao painel administrativo (Apache)
+<IfModule mod_authz_core.c>
+    Require ip 176.78.194.8
+</IfModule>
+<IfModule !mod_authz_core.c>
+    Order deny,allow
+    Deny from all
+    Allow from 176.78.194.8
+</IfModule>
+Options -Indexes

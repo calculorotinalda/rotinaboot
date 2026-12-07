@@ -1,0 +1,50 @@
+# ============================================================================
+# ROTINABOOT ULTIMATE — Apache .htaccess (Standalone Deployment)
+# ============================================================================
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Forçar HTTPS e domínio canónico https://rotinaboot.calculorotina.com (301)
+    RewriteCond %{HTTPS} !=on [OR]
+    RewriteCond %{HTTP_HOST} ^www\.rotinaboot\.calculorotina\.com$ [NC]
+    RewriteRule ^(.*)$ https://rotinaboot.calculorotina.com/$1 [L,R=301]
+
+    # Rotas limpas de downloads controlados
+    RewriteRule ^download/windows/?$ download/windows.php [L,QSA]
+    RewriteRule ^download/macos/?$ download/macos.php [L,QSA]
+
+    # Rotas limpas de API
+    RewriteRule ^api/contact/?$ api/contact.php [L,QSA]
+    RewriteRule ^api/visit/?$ api/visit.php [L,QSA]
+    RewriteRule ^api/consent/?$ api/consent.php [L,QSA]
+    RewriteRule ^api/captcha/?$ api/captcha.php [L,QSA]
+    RewriteRule ^api/admin/?$ api/admin.php [L,QSA]
+</IfModule>
+
+# Restrição de IP no Apache para o painel administrativo (IP exclusivo: 176.78.194.8)
+<Files "painel.php">
+    <IfModule mod_authz_core.c>
+        Require ip 176.78.194.8
+    </IfModule>
+</Files>
+
+# Bloquear acesso direto a includes/ e cron/
+<IfModule mod_rewrite.c>
+    RewriteRule ^(includes|cron)/ - [F,L]
+</IfModule>
+
+# Compressão HTTP (Gzip)
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE text/html text/plain text/xml text/css application/javascript application/json image/svg+xml
+</IfModule>
+
+# Cache de recursos estáticos
+<IfModule mod_expires.c>
+    ExpiresActive On
+    ExpiresByType text/css "access plus 30 days"
+    ExpiresByType application/javascript "access plus 30 days"
+    ExpiresByType image/svg+xml "access plus 90 days"
+    ExpiresByType image/png "access plus 90 days"
+</IfModule>

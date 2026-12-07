@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /painel.php
+Disallow: /admin/
+Disallow: /api/
+Disallow: /cron/
+Disallow: /includes/
+
+Sitemap: https://rotinaboot.calculorotina.com/sitemap.xml

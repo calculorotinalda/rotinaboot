@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 132 42" fill="none">
+  <rect x="1" y="1" width="130" height="40" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+  <rect x="10" y="9" width="24" height="24" rx="6" fill="#E11D48"/>
+  <path d="M16 25V17H18.5L22 21.8L25.5 17H28V25H25.7V20.5L22 25.2L18.3 20.5V25H16Z" fill="#FFFFFF"/>
+  <text x="43" y="26" font-family="'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif" font-weight="800" font-size="16" fill="#0F172A">MB <tspan fill="#E11D48">WAY</tspan></text>
+</svg>
