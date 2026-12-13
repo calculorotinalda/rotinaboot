@@ -469,16 +469,29 @@
     f.querySelector('[name="policy_version"]').value = s.policy_version || '2026.1';
     f.querySelector('[name="backup_retention_days"]').value = s.backup_retention_days || '30';
     f.querySelector('[name="allowed_admin_ips"]').value = (d.security?.allowed_admin_ips || ['176.78.194.8']).join(', ');
+    f.querySelector('[name="google_site_verification"]').value = s.google_site_verification || '';
 
     const sm = d.smtp || {};
     f.querySelector('[name="smtp_enabled"]').checked = !!sm.enabled;
+    f.querySelector('[name="smtp_mode"]').value = sm.mode || 'smtp_fallback';
     f.querySelector('[name="smtp_host"]').value = sm.host || 'mail.calculorotina.com';
     f.querySelector('[name="smtp_port"]').value = sm.port || 587;
     f.querySelector('[name="smtp_encryption"]').value = sm.encryption || 'tls';
     f.querySelector('[name="smtp_username"]').value = sm.username || 'pedro@calculorotina.com';
     f.querySelector('[name="smtp_from_email"]').value = sm.from_email || 'pedro@calculorotina.com';
+    f.querySelector('[name="smtp_allow_self_signed"]').checked = !!sm.allow_self_signed;
+
+    const passInput = f.querySelector('[name="smtp_password"]');
     const hint = document.getElementById('smtpPassHint');
-    if (hint) hint.textContent = sm.has_password ? '(password guardada)' : '(não definida)';
+    if (sm.has_password) {
+      passInput.value = '__RB_SAVED_PASSWORD__';
+      passInput.dataset.hasSaved = '1';
+      if (hint) hint.textContent = '(✓ guardada com segurança)';
+    } else {
+      passInput.value = '';
+      passInput.dataset.hasSaved = '0';
+      if (hint) hint.textContent = '(não definida)';
+    }
   }
 
   // ── 12. UTILIZADORES ─────────────────────────────────────────────────────
@@ -613,6 +626,32 @@
       if (res.ok) { toast('Todas as outras sessões foram encerradas.', 'success'); loadSessions(); }
     });
 
+    const passInputEl = document.querySelector('#settingsForm [name="smtp_password"]');
+    passInputEl?.addEventListener('focus', () => {
+      if (passInputEl.value === '__RB_SAVED_PASSWORD__') {
+        passInputEl.select();
+      }
+    });
+    passInputEl?.addEventListener('blur', () => {
+      if (passInputEl.value === '' && passInputEl.dataset.hasSaved === '1') {
+        passInputEl.value = '__RB_SAVED_PASSWORD__';
+      }
+    });
+
+    function collectSmtpForm(f) {
+      return {
+        enabled: f.smtp_enabled.checked,
+        mode: f.smtp_mode.value,
+        host: f.smtp_host.value,
+        port: Number(f.smtp_port.value),
+        encryption: f.smtp_encryption.value,
+        username: f.smtp_username.value,
+        password: f.smtp_password.value,
+        from_email: f.smtp_from_email.value,
+        allow_self_signed: f.smtp_allow_self_signed.checked,
+      };
+    }
+
     document.getElementById('settingsForm')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const f = e.target;
@@ -624,24 +663,39 @@
         policy_version: f.policy_version.value,
         backup_retention_days: f.backup_retention_days.value,
         allowed_admin_ips: f.allowed_admin_ips.value,
-        smtp: {
-          enabled: f.smtp_enabled.checked,
-          host: f.smtp_host.value,
-          port: Number(f.smtp_port.value),
-          encryption: f.smtp_encryption.value,
-          username: f.smtp_username.value,
-          password: f.smtp_password.value,
-          from_email: f.smtp_from_email.value,
-        },
+        google_site_verification: f.google_site_verification.value,
+        smtp: collectSmtpForm(f),
       });
-      if (res.ok) { toast('Configurações guardadas!', 'success'); f.smtp_password.value = ''; loadSettings(); }
-      else toast(res.error || 'Erro ao guardar', 'error');
+      if (res.ok) {
+        toast('Configurações guardadas com sucesso!', 'success');
+        loadSettings();
+      } else {
+        toast(res.error || 'Erro ao guardar configurações', 'error');
+      }
     });
 
     document.getElementById('btnSmtpTest')?.addEventListener('click', async () => {
+      const btn = document.getElementById('btnSmtpTest');
       const f = document.getElementById('settingsForm');
-      const res = await apiPost('smtp_test', { to: f.contact_email.value });
-      toast(res.ok ? 'Email de teste enviado com sucesso!' : ('Falha SMTP: ' + res.error), res.ok ? 'success' : 'error');
+      const orig = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'A testar envio...';
+      try {
+        const res = await apiPost('smtp_test', {
+          to: f.contact_email.value,
+          smtp: collectSmtpForm(f),
+        });
+        if (res.ok) {
+          toast(res.message || 'Email de teste enviado com sucesso!', 'success');
+        } else {
+          toast('Falha SMTP: ' + (res.error || 'Erro desconhecido'), 'error');
+        }
+      } catch (err) {
+        toast('Erro ao testar envio: ' + (err.message || err), 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
     });
 
     document.getElementById('createUserForm')?.addEventListener('submit', async (e) => {

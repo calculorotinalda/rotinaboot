@@ -28,14 +28,19 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-html { scroll-behavior: smooth; font-size: 16px; }
+html { scroll-behavior: smooth; font-size: 16px; overflow-x: clip; }
 body {
   margin: 0;
   font-family: var(--rb-font);
   color: var(--rb-text);
   background: var(--rb-bg-light);
   line-height: 1.65;
+  overflow-x: clip;
+  max-width: 100%;
   -webkit-font-smoothing: antialiased;
+}
+.rb-hero-grid > *, .rb-solution-grid > *, .rb-features-grid > *, .rb-donations-grid > *, .rb-contact-grid > *, .rb-footer-grid > * {
+  min-width: 0;
 }
 img { max-width: 100%; height: auto; display: block; }
 a { color: var(--rb-blue); text-decoration: none; transition: color .2s ease; }
@@ -144,7 +149,13 @@ a:hover { color: var(--rb-blue-dark); }
   max-height: 0;
   transition: max-height .32s ease, padding .32s ease;
 }
-.rb-mobile-drawer.open { max-height: 460px; padding: 16px 24px 22px; }
+.rb-mobile-drawer.open { max-height: 540px; padding: 16px 20px 22px; }
+.rb-mobile-drawer .rb-lang-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  width: 100%;
+}
 .rb-mobile-drawer ul { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 10px; }
 .rb-mobile-drawer a {
   display: block;
@@ -390,6 +401,7 @@ a:hover { color: var(--rb-blue-dark); }
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
   background: #F8FAFC;
   border: 1px dashed #CBD5E1;
@@ -399,8 +411,9 @@ a:hover { color: var(--rb-blue-dark); }
   font-family: var(--rb-mono);
   font-size: 0.72rem;
   color: var(--rb-muted);
+  min-width: 0;
 }
-.rb-sha-box code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rb-sha-box code { flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rb-card-actions { margin-top: auto; display: flex; flex-direction: column; gap: 10px; }
 
 /* ── Features Grid ──────────────────────────────────────────────────────── */
@@ -485,10 +498,12 @@ a:hover { color: var(--rb-blue-dark); }
   padding: 20px;
   box-shadow: var(--rb-shadow);
   transition: transform .2s ease, border-color .2s ease;
+  min-width: 0;
 }
+.rb-contact-item > div:last-child { min-width: 0; overflow-wrap: anywhere; }
 .rb-contact-item:hover { transform: translateX(4px); border-color: #93C5FD; }
 .rb-contact-item h4 { margin: 0 0 2px; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--rb-muted); }
-.rb-contact-item a, .rb-contact-item p { margin: 0; font-size: 1.04rem; font-weight: 700; color: #0F172A; }
+.rb-contact-item a, .rb-contact-item p { margin: 0; font-size: 1.04rem; font-weight: 700; color: #0F172A; word-break: break-word; }
 
 .rb-form-card {
   background: var(--rb-white);
@@ -655,16 +670,42 @@ a:hover { color: var(--rb-blue-dark); }
 
 /* ── Responsive ─────────────────────────────────────────────────────────── */
 @media (max-width: 980px) {
-  .rb-hero-grid, .rb-solution-grid, .rb-donations-grid, .rb-contact-grid { grid-template-columns: 1fr; }
+  .rb-hero-grid, .rb-solution-grid, .rb-donations-grid, .rb-contact-grid { grid-template-columns: 1fr; gap: 28px; }
   .rb-features-grid { grid-template-columns: repeat(2, 1fr); }
   .rb-footer-grid { grid-template-columns: repeat(2, 1fr); }
-  .rb-nav-links, .rb-header .rb-lang-switcher { display: none; }
+  .rb-nav-links, .rb-nav-bar > .rb-lang-switcher { display: none; }
   .rb-mobile-toggle { display: inline-flex; }
   .rb-mobile-drawer { display: block; }
+  .rb-hero-visual { max-width: 520px; margin: 0 auto; }
 }
 @media (max-width: 640px) {
+  .rb-container { padding: 0 16px; }
+  .rb-nav-bar { height: 64px; gap: 12px; }
+  .rb-brand img { height: 34px; }
   .rb-features-grid, .rb-footer-grid, .rb-form-row { grid-template-columns: 1fr; }
-  .rb-hero { padding: 48px 0 56px; }
-  .rb-section { padding: 56px 0; }
-  .rb-card, .rb-form-card, .rb-legal-card { padding: 22px; }
+  .rb-hero { padding: 36px 0 46px; }
+  .rb-hero h1 { font-size: 2.15rem; }
+  .rb-hero-lead { font-size: 1.04rem; }
+  .rb-hero-actions { flex-direction: column; }
+  .rb-hero-actions .rb-btn { width: 100%; }
+  .rb-hero-pills { gap: 8px; }
+  .rb-stat-chip { font-size: 0.76rem; padding: 6px 10px; }
+  .rb-section { padding: 48px 0; }
+  .rb-section-head { margin-bottom: 32px; }
+  .rb-card, .rb-form-card, .rb-legal-card { padding: 20px 18px; }
+  .rb-card-top { gap: 12px; }
+  .rb-os-icon { width: 48px; height: 48px; border-radius: 12px; }
+  .rb-card-top h3 { font-size: 1.16rem; }
+  .rb-meta-row { flex-wrap: wrap; gap: 4px; }
+  .rb-meta-row strong { text-align: left; }
+  .rb-pay-value { font-size: 0.94rem; padding: 12px; flex-direction: column; align-items: stretch; }
+  .rb-pay-value .rb-btn { width: 100%; }
+  .rb-captcha-row { flex-wrap: wrap; }
+  .rb-footer { padding: 44px 0 24px; }
+  .rb-footer-bottom { flex-direction: column; text-align: center; }
+  .rb-footer .rb-lang-switcher { flex-wrap: wrap; justify-content: center; }
+  .rb-cookie-banner { bottom: 10px; width: calc(100% - 20px); padding: 16px; }
+  .rb-cookie-btns { width: 100%; flex-direction: column; }
+  .rb-cookie-btns .rb-btn { width: 100%; }
+  .rb-modal { padding: 20px 16px; }
 }

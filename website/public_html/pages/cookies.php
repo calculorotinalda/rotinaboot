@@ -11,8 +11,9 @@ $policyVersion = rb_get_setting('policy_version', (string) rb_config('policy_ver
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Política de Cookies — RotinaBoot | Calculorotina Unip. Lda.</title>
-  <link rel="icon" type="image/svg+xml" href="/assets/icons/favicon.svg">
-  <link rel="stylesheet" href="/assets/css/style.css?v=20261207">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/svg+xml" href="/assets/icons/favicon.svg?v=20261213">
+  <link rel="stylesheet" href="/assets/css/style.css?v=20261208">
 </head>
 <body>
   <header class="rb-header">

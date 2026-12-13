@@ -1,22 +1,33 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
     <loc>https://rotinaboot.calculorotina.com/</loc>
+    <lastmod>2026-12-08</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://rotinaboot.calculorotina.com/?lang=pt"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://rotinaboot.calculorotina.com/?lang=es"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://rotinaboot.calculorotina.com/?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://rotinaboot.calculorotina.com/?lang=fr"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://rotinaboot.calculorotina.com/?lang=de"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://rotinaboot.calculorotina.com/"/>
   </url>
   <url>
     <loc>https://rotinaboot.calculorotina.com/pages/privacy.php</loc>
+    <lastmod>2026-12-08</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.5</priority>
   </url>
   <url>
     <loc>https://rotinaboot.calculorotina.com/pages/cookies.php</loc>
+    <lastmod>2026-12-08</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.5</priority>
   </url>
   <url>
     <loc>https://rotinaboot.calculorotina.com/pages/terms.php</loc>
+    <lastmod>2026-12-08</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.5</priority>
   </url>

@@ -435,9 +435,14 @@ if (!function_exists('rb_system_health')) {
         }
 
         $smtp = (array) rb_config('smtp', []);
-        $smtpConfigured = !empty($smtp['enabled']) && !empty($smtp['host']) && !empty($smtp['username']) && !empty($smtp['password']);
-        $smtpReachable = false;
-        if (!empty($smtp['host'])) {
+        $smtpMode = (string) ($smtp['mode'] ?? 'smtp_fallback');
+        $smtpConfigured = !empty($smtp['enabled']) && (
+            $smtpMode === 'sendmail' ||
+            $smtpMode === 'smtp_fallback' ||
+            (!empty($smtp['host']) && !empty($smtp['username']) && !empty($smtp['password']))
+        );
+        $smtpReachable = ($smtpMode === 'sendmail' && is_executable('/usr/sbin/sendmail'));
+        if (!$smtpReachable && !empty($smtp['host'])) {
             $fp = @fsockopen((string) $smtp['host'], (int) ($smtp['port'] ?? 587), $en, $es, 2);
             if ($fp) {
                 fclose($fp);

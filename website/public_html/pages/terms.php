@@ -10,8 +10,9 @@ rb_send_security_headers(false);
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Termos e Condições — RotinaBoot | Calculorotina Unip. Lda.</title>
-  <link rel="icon" type="image/svg+xml" href="/assets/icons/favicon.svg">
-  <link rel="stylesheet" href="/assets/css/style.css?v=20261207">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/svg+xml" href="/assets/icons/favicon.svg?v=20261213">
+  <link rel="stylesheet" href="/assets/css/style.css?v=20261208">
 </head>
 <body>
   <header class="rb-header">

@@ -30,7 +30,9 @@ $contactEmail = rb_get_setting('contact_email', 'pedro@calculorotina.com');
 $contactPhone = rb_get_setting('contact_phone', '+351 914 716 750');
 $mbwayNumber  = rb_get_setting('mbway_number', '914716750');
 $bankIban     = rb_get_setting('bank_iban', 'PT50 0033 00004544 7112 1140 5');
+$gscVerify    = rb_get_setting('google_site_verification', '');
 $canonicalUrl = 'https://rotinaboot.calculorotina.com/';
+$ogImageUrl   = 'https://rotinaboot.calculorotina.com/assets/images/og-rotinaboot.png';
 
 $flags = [
     'pt' => ['flag' => '🇵🇹', 'code' => 'PT', 'label' => 'Português'],
@@ -58,38 +60,126 @@ $renderLangButtons = static function () use ($flags, $lang): string {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title><?= rb_e($t['meta_title']) ?></title>
   <meta name="description" content="<?= rb_e($t['meta_desc']) ?>">
-  <meta name="robots" content="index, follow">
+  <meta name="keywords" content="RotinaBoot, USB bootavel, criar pen USB Windows 11, bypass TPM 2.0, autounattend.xml, gravar DMG macOS no Windows, Rufus alternativa, Calculorotina">
+  <meta name="author" content="Calculorotina Unip. Lda.">
+  <meta name="theme-color" content="#1D4ED8">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+  <?php if ($gscVerify !== ''): ?>
+  <meta name="google-site-verification" content="<?= rb_e($gscVerify) ?>">
+  <?php endif; ?>
   <link rel="canonical" href="<?= rb_e($canonicalUrl) ?>">
-  <link rel="icon" type="image/svg+xml" href="/assets/icons/favicon.svg">
+  <link rel="alternate" hreflang="pt" href="https://rotinaboot.calculorotina.com/?lang=pt">
+  <link rel="alternate" hreflang="es" href="https://rotinaboot.calculorotina.com/?lang=es">
+  <link rel="alternate" hreflang="en" href="https://rotinaboot.calculorotina.com/?lang=en">
+  <link rel="alternate" hreflang="fr" href="https://rotinaboot.calculorotina.com/?lang=fr">
+  <link rel="alternate" hreflang="de" href="https://rotinaboot.calculorotina.com/?lang=de">
+  <link rel="alternate" hreflang="x-default" href="https://rotinaboot.calculorotina.com/">
+  <link rel="manifest" href="/site.webmanifest">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/svg+xml" href="/assets/icons/favicon.svg?v=20261213">
+  <link rel="icon" type="image/png" sizes="48x48" href="/assets/icons/favicon-48.png?v=20261213">
+  <link rel="icon" type="image/png" sizes="192x192" href="/assets/icons/favicon-192.png?v=20261213">
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/icons/apple-touch-icon.png?v=20261213">
 
-  <!-- Open Graph -->
+  <!-- Open Graph / Social -->
   <meta property="og:type" content="website">
   <meta property="og:url" content="<?= rb_e($canonicalUrl) ?>">
   <meta property="og:title" content="<?= rb_e($t['meta_title']) ?>">
   <meta property="og:description" content="<?= rb_e($t['meta_desc']) ?>">
   <meta property="og:site_name" content="RotinaBoot — Calculorotina Unip. Lda.">
+  <meta property="og:image" content="<?= rb_e($ogImageUrl) ?>">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="RotinaBoot — Criação profissional de unidades USB de arranque Windows e macOS">
   <meta property="og:locale" content="pt_PT">
+  <meta property="og:locale:alternate" content="es_ES">
+  <meta property="og:locale:alternate" content="en_GB">
+  <meta property="og:locale:alternate" content="fr_FR">
+  <meta property="og:locale:alternate" content="de_DE">
 
-  <!-- Structured Data (Schema.org SoftwareApplication) -->
+  <!-- Twitter / X Card -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="<?= rb_e($t['meta_title']) ?>">
+  <meta name="twitter:description" content="<?= rb_e($t['meta_desc']) ?>">
+  <meta name="twitter:image" content="<?= rb_e($ogImageUrl) ?>">
+
+  <!-- Structured Data (Schema.org @graph: WebSite + Organization + SoftwareApplication + FAQPage) -->
   <script type="application/ld+json">
   <?= json_encode([
       '@context' => 'https://schema.org',
-      '@type' => 'SoftwareApplication',
-      'name' => 'RotinaBoot',
-      'operatingSystem' => 'Windows 10, Windows 11',
-      'applicationCategory' => 'UtilitiesApplication',
-      'softwareVersion' => $winVer['version_number'] ?? '1.2.1',
-      'url' => $canonicalUrl,
-      'publisher' => [
-          '@type' => 'Organization',
-          'name' => 'Calculorotina Unip. Lda.',
-          'email' => $contactEmail,
-          'telephone' => $contactPhone,
-      ],
-      'offers' => [
-          '@type' => 'Offer',
-          'price' => '0',
-          'priceCurrency' => 'EUR',
+      '@graph' => [
+          [
+              '@type' => 'WebSite',
+              '@id' => $canonicalUrl . '#website',
+              'url' => $canonicalUrl,
+              'name' => 'RotinaBoot',
+              'description' => $t['meta_desc'],
+              'inLanguage' => ['pt-PT', 'es', 'en', 'fr', 'de'],
+          ],
+          [
+              '@type' => 'Organization',
+              '@id' => $canonicalUrl . '#organization',
+              'name' => 'Calculorotina Unip. Lda.',
+              'url' => $canonicalUrl,
+              'logo' => 'https://rotinaboot.calculorotina.com/assets/images/logo.svg',
+              'email' => $contactEmail,
+              'telephone' => $contactPhone,
+          ],
+          [
+              '@type' => 'SoftwareApplication',
+              '@id' => $canonicalUrl . '#software',
+              'name' => 'RotinaBoot',
+              'operatingSystem' => 'Windows 10, Windows 11',
+              'applicationCategory' => 'UtilitiesApplication',
+              'softwareVersion' => $winVer['version_number'] ?? '1.2.1',
+              'fileSize' => $winVer['size_formatted'] ?? '95 MB',
+              'downloadUrl' => 'https://rotinaboot.calculorotina.com/download/windows',
+              'url' => $canonicalUrl,
+              'image' => $ogImageUrl,
+              'description' => $t['meta_desc'],
+              'featureList' => [
+                  'Criação de pens USB de arranque Windows (GPT/UEFI e MBR/BIOS)',
+                  'Personalização Windows: bypass TPM 2.0, RAM, Secure Boot, conta local e Bypass Windows 11 onboarding',
+                  'Edição dedicada para gravar imagens macOS (.DMG UDIF/zlib e .ISO) a partir de Windows',
+                  'Verificação de integridade SHA-256 em todas as versões oficiais',
+              ],
+              'publisher' => ['@id' => $canonicalUrl . '#organization'],
+              'offers' => [
+                  '@type' => 'Offer',
+                  'price' => '0',
+                  'priceCurrency' => 'EUR',
+                  'availability' => 'https://schema.org/InStock',
+              ],
+          ],
+          [
+              '@type' => 'FAQPage',
+              'mainEntity' => [
+                  [
+                      '@type' => 'Question',
+                      'name' => 'O que é o RotinaBoot?',
+                      'acceptedAnswer' => [
+                          '@type' => 'Answer',
+                          'text' => 'O RotinaBoot é uma aplicação utilitária desenvolvida pela Calculorotina Unip. Lda. para criar unidades USB de arranque a partir de imagens ISO Windows e imagens DMG/ISO macOS, com deteção automática de USB e verificação SHA-256.',
+                      ],
+                  ],
+                  [
+                      '@type' => 'Question',
+                      'name' => 'O RotinaBoot permite contornar os requisitos TPM 2.0 e onboarding do Windows 11?',
+                      'acceptedAnswer' => [
+                          '@type' => 'Answer',
+                          'text' => 'Sim. A edição Windows inclui opções de Experiência do Utilizador Windows (bypass de 4 GB RAM, Secure Boot, TPM 2.0, conta Microsoft online, conta local e Bypass Windows 11 onboarding via autounattend.xml).',
+                      ],
+                  ],
+                  [
+                      '@type' => 'Question',
+                      'name' => 'Como funciona o RotinaBoot para macOS?',
+                      'acceptedAnswer' => [
+                          '@type' => 'Answer',
+                          'text' => 'O rotinaboot-macos.exe é um utilitário Windows dedicado a gravar imagens macOS (.DMG UDIF/zlib e .ISO) em pens USB, suportando gravação direta bloco-a-bloco, modo híbrido GPT+EFI e injeção opcional de pasta EFI (OpenCore/Clover).',
+                      ],
+                  ],
+              ],
+          ],
       ],
   ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>
   </script>
@@ -97,7 +187,7 @@ $renderLangButtons = static function () use ($flags, $lang): string {
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/assets/css/style.css?v=20261207">
+  <link rel="stylesheet" href="/assets/css/style.css?v=20261208">
 </head>
 <body>
 
@@ -623,6 +713,6 @@ $renderLangButtons = static function () use ($flags, $lang): string {
     window.RB_POLICY_VERSION = <?= json_encode($policyVersion) ?>;
     window.RB_CSRF = <?= json_encode($csrf) ?>;
   </script>
-  <script src="/assets/js/main.js?v=20261207" defer></script>
+  <script src="/assets/js/main.js?v=20261208" defer></script>
 </body>
 </html>

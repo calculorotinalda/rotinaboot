@@ -49,11 +49,11 @@ if (!function_exists('rb_ensure_storage_dirs')) {
 }
 
 if (!function_exists('rb_config')) {
-    function rb_config(?string $dotKey = null, mixed $default = null): mixed
+    function rb_config(?string $dotKey = null, mixed $default = null, bool $forceReload = false): mixed
     {
         static $cfg = null;
 
-        if ($cfg === null) {
+        if ($cfg === null || $forceReload) {
             $storagePath = rb_detect_storage_path();
             rb_ensure_storage_dirs($storagePath);
 
@@ -95,14 +95,16 @@ if (!function_exists('rb_config')) {
                     'app_secret'         => '',
                 ],
                 'smtp' => [
-                    'enabled'    => false,
-                    'host'       => 'mail.calculorotina.com',
-                    'port'       => 587,
-                    'encryption' => 'tls',
-                    'username'   => 'pedro@calculorotina.com',
-                    'password'   => '',
-                    'from_email' => 'pedro@calculorotina.com',
-                    'from_name'  => 'RotinaBoot — Calculorotina',
+                    'enabled'           => true,
+                    'mode'              => 'smtp_fallback', // 'smtp_fallback' | 'sendmail' | 'smtp'
+                    'host'              => 'mail.calculorotina.com',
+                    'port'              => 587,
+                    'encryption'        => 'tls',
+                    'username'          => 'pedro@calculorotina.com',
+                    'password'          => '',
+                    'from_email'        => 'pedro@calculorotina.com',
+                    'from_name'         => 'RotinaBoot — Calculorotina',
+                    'allow_self_signed' => false,
                 ],
             ];
 
@@ -164,6 +166,10 @@ if (!function_exists('rb_write_private_config')) {
         $ok = @file_put_contents($path, $export, LOCK_EX) !== false;
         if ($ok) {
             @chmod($path, 0640);
+            if (function_exists('opcache_invalidate')) {
+                @opcache_invalidate($path, true);
+            }
+            rb_config(null, null, true);
         }
         return $ok;
     }

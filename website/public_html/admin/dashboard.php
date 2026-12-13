@@ -15,9 +15,10 @@ $csrf = rb_csrf_token();
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <title>Painel Administrativo — RotinaBoot Ultimate</title>
-  <link rel="icon" type="image/svg+xml" href="/assets/icons/favicon.svg">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/svg+xml" href="/assets/icons/favicon.svg?v=20261213">
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/assets/css/admin.css?v=20261207">
+  <link rel="stylesheet" href="/assets/css/admin.css?v=20261208">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
 </head>
 <body>
@@ -337,24 +338,40 @@ $csrf = rb_csrf_token();
               <label>IPs Autorizados para o Painel (separados por vírgula — IP atual nunca é removido)</label>
               <input name="allowed_admin_ips" type="text" placeholder="176.78.194.8">
             </div>
+            <div class="rb-adm-field">
+              <label>Google Search Console — Código de Verificação (opcional, apenas o valor de content="...")</label>
+              <input name="google_site_verification" type="text" placeholder="Ex.: xYz123AbC... (obtido em search.google.com/search-console)">
+            </div>
 
-            <h3 style="margin:20px 0 12px;color:var(--adm-blue);font-size:.98rem">Servidor SMTP Autenticado (guardado fora de public_html)</h3>
+            <h3 style="margin:20px 0 10px;color:var(--adm-blue);font-size:.98rem">Envio de Email e Servidor SMTP (guardado fora de public_html)</h3>
+            <div class="rb-adm-alert info" style="font-size:.8rem;margin-bottom:14px">
+              <strong>Nota do alojamento (ns62.w4u.pt):</strong> O servidor bloqueia/interceta ligações SMTP externas diretas para Microsoft 365/Outlook na porta 587, mas o IP do servidor (<code>213.58.193.162</code>) está autorizado no registo SPF de <code>calculorotina.com</code>. Utilize <strong>SMTP + Fallback Exim/Sendmail Local</strong> ou <strong>Envio Local do Servidor</strong> para entrega imediata em <code>pedro@calculorotina.com</code>.
+            </div>
+            <div class="rb-adm-field">
+              <label>Modo de Envio de Email</label>
+              <select name="smtp_mode">
+                <option value="smtp_fallback">SMTP Autenticado + Fallback Automático Exim/Sendmail Local (Recomendado)</option>
+                <option value="sendmail">Envio Local do Servidor (Exim / Sendmail — SPF autorizado)</option>
+                <option value="smtp">Apenas SMTP Autenticado</option>
+              </select>
+            </div>
             <div class="rb-form-grid-3">
               <div class="rb-adm-field"><label>Host SMTP</label><input name="smtp_host" type="text" placeholder="mail.calculorotina.com"></div>
               <div class="rb-adm-field"><label>Porta</label><input name="smtp_port" type="number" value="587"></div>
               <div class="rb-adm-field"><label>Encriptação</label><select name="smtp_encryption"><option value="tls">STARTTLS (587)</option><option value="ssl">SSL/TLS (465)</option><option value="none">Nenhuma</option></select></div>
             </div>
             <div class="rb-form-grid-3">
-              <div class="rb-adm-field"><label>Utilizador SMTP</label><input name="smtp_username" type="text" placeholder="pedro@calculorotina.com"></div>
-              <div class="rb-adm-field"><label>Password SMTP <span id="smtpPassHint" style="color:var(--adm-muted);font-weight:500"></span></label><input name="smtp_password" type="password" placeholder="Deixar vazio para manter atual"></div>
+              <div class="rb-adm-field"><label>Utilizador SMTP</label><input name="smtp_username" type="text" placeholder="pedro@calculorotina.com" autocomplete="off"></div>
+              <div class="rb-adm-field"><label>Password SMTP <span id="smtpPassHint" style="color:var(--adm-green);font-weight:700"></span></label><input name="smtp_password" type="password" autocomplete="new-password" placeholder="Introduza a password SMTP"></div>
               <div class="rb-adm-field"><label>Email Remetente (From)</label><input name="smtp_from_email" type="email" placeholder="pedro@calculorotina.com"></div>
             </div>
-            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-top:8px">
-              <label style="display:flex;align-items:center;gap:8px;font-size:.86rem;font-weight:700"><input type="checkbox" name="smtp_enabled"> Ativar envio autenticado por SMTP</label>
-              <div style="display:flex;gap:10px">
-                <button type="button" id="btnSmtpTest" class="rb-adm-btn outline">Testar Envio SMTP</button>
-                <button type="submit" class="rb-adm-btn primary">Guardar Configurações</button>
-              </div>
+            <div style="display:flex;flex-direction:column;gap:8px;margin-top:6px;margin-bottom:14px">
+              <label style="display:flex;align-items:center;gap:8px;font-size:.86rem;font-weight:700"><input type="checkbox" name="smtp_enabled"> Ativar envio de emails do formulário de contacto</label>
+              <label style="display:flex;align-items:center;gap:8px;font-size:.82rem;color:var(--adm-muted)"><input type="checkbox" name="smtp_allow_self_signed"> Tolerar divergência de certificado TLS do servidor de alojamento</label>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:10px">
+              <button type="button" id="btnSmtpTest" class="rb-adm-btn outline">Testar Envio de Email</button>
+              <button type="submit" class="rb-adm-btn primary">Guardar Configurações</button>
             </div>
           </form>
         </div>
@@ -444,6 +461,6 @@ $csrf = rb_csrf_token();
 <script>
   window.RB_ADMIN_CSRF = <?= json_encode($csrf) ?>;
 </script>
-<script src="/assets/js/admin.js?v=20261207" defer></script>
+<script src="/assets/js/admin.js?v=20261208" defer></script>
 </body>
 </html>

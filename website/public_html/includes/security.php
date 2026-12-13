@@ -372,14 +372,20 @@ if (!function_exists('rb_get_smart_alerts')) {
             }
         }
 
-        // 3. Falhas de SMTP recentes ou SMTP não configurado
+        // 3. Falhas de SMTP recentes ou envio de email não configurado
         $smtp = (array) rb_config('smtp');
-        if (empty($smtp['enabled']) || empty($smtp['password'])) {
+        $smtpMode = (string) ($smtp['mode'] ?? 'smtp_fallback');
+        $mailReady = !empty($smtp['enabled']) && (
+            $smtpMode === 'sendmail' ||
+            $smtpMode === 'smtp_fallback' ||
+            (!empty($smtp['host']) && !empty($smtp['username']) && !empty($smtp['password']))
+        );
+        if (!$mailReady) {
             $alerts[] = [
                 'severity' => 'warning',
                 'code'     => 'smtp_unconfigured',
-                'title'    => 'SMTP autenticado por configurar',
-                'message'  => 'Configure a password SMTP em Configurações para ativar o envio autenticado de emails do formulário de contacto.',
+                'title'    => 'Envio de email / SMTP por configurar',
+                'message'  => 'Ative o envio de email (Exim/Sendmail local ou SMTP autenticado) em Configurações.',
             ];
         } else {
             $smtpFails = (int) $pdo->query(

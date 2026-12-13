@@ -490,19 +490,22 @@ try {
         // ── 9. CONFIGURAÇÕES & SMTP ──────────────────────────────────────────
         case 'settings_get': {
             $settings = rb_get_all_settings();
-            $smtp = (array) rb_config('smtp', []);
+            $smtp = (array) rb_config('smtp', [], true);
             $sendJson([
                 'ok'       => true,
                 'settings' => $settings,
                 'smtp'     => [
-                    'enabled'      => !empty($smtp['enabled']),
-                    'host'         => (string) ($smtp['host'] ?? 'mail.calculorotina.com'),
-                    'port'         => (int) ($smtp['port'] ?? 587),
-                    'encryption'   => (string) ($smtp['encryption'] ?? 'tls'),
-                    'username'     => (string) ($smtp['username'] ?? 'pedro@calculorotina.com'),
-                    'from_email'   => (string) ($smtp['from_email'] ?? 'pedro@calculorotina.com'),
-                    'from_name'    => (string) ($smtp['from_name'] ?? 'RotinaBoot — Calculorotina'),
-                    'has_password' => !empty($smtp['password']),
+                    'enabled'           => !empty($smtp['enabled']),
+                    'mode'              => (string) ($smtp['mode'] ?? 'smtp_fallback'),
+                    'host'              => (string) ($smtp['host'] ?? 'mail.calculorotina.com'),
+                    'port'              => (int) ($smtp['port'] ?? 587),
+                    'encryption'        => (string) ($smtp['encryption'] ?? 'tls'),
+                    'username'          => (string) ($smtp['username'] ?? 'pedro@calculorotina.com'),
+                    'from_email'        => (string) ($smtp['from_email'] ?? 'pedro@calculorotina.com'),
+                    'from_name'         => (string) ($smtp['from_name'] ?? 'RotinaBoot — Calculorotina'),
+                    'allow_self_signed' => !empty($smtp['allow_self_signed']),
+                    'has_password'      => !empty($smtp['password']),
+                    'password_length'   => strlen((string) ($smtp['password'] ?? '')),
                 ],
                 'security' => [
                     'allowed_admin_ips' => (array) rb_config('security.allowed_admin_ips', ['176.78.194.8']),
@@ -512,7 +515,7 @@ try {
         }
 
         case 'settings_save': {
-            $allowedKeys = ['contact_email', 'contact_phone', 'mbway_number', 'bank_iban', 'policy_version', 'backup_retention_days'];
+            $allowedKeys = ['contact_email', 'contact_phone', 'mbway_number', 'bank_iban', 'policy_version', 'backup_retention_days', 'google_site_verification'];
             foreach ($allowedKeys as $k) {
                 if (isset($jsonBody[$k])) {
                     rb_set_setting($k, trim((string) $jsonBody[$k]));
@@ -523,22 +526,33 @@ try {
             $privateUpdate = [];
             if (isset($jsonBody['smtp']) && is_array($jsonBody['smtp'])) {
                 $s = $jsonBody['smtp'];
-                $currSmtp = (array) rb_config('smtp', []);
+                $currSmtp = (array) rb_config('smtp', [], true);
+                $incomingPass = (string) ($s['password'] ?? '');
+                $finalPass = ($incomingPass !== '' && $incomingPass !== '__RB_SAVED_PASSWORD__')
+                    ? $incomingPass
+                    : (string) ($currSmtp['password'] ?? '');
+
+                $mode = (string) ($s['mode'] ?? $currSmtp['mode'] ?? 'smtp_fallback');
+                if (!in_array($mode, ['smtp', 'sendmail', 'smtp_fallback'], true)) {
+                    $mode = 'smtp_fallback';
+                }
+
                 $privateUpdate['smtp'] = [
-                    'enabled'    => !empty($s['enabled']),
-                    'host'       => trim((string) ($s['host'] ?? $currSmtp['host'] ?? '')),
-                    'port'       => max(1, (int) ($s['port'] ?? 587)),
-                    'encryption' => in_array(($s['encryption'] ?? 'tls'), ['tls', 'ssl', 'none'], true) ? (string) $s['encryption'] : 'tls',
-                    'username'   => trim((string) ($s['username'] ?? '')),
-                    'password'   => (isset($s['password']) && (string) $s['password'] !== '') ? (string) $s['password'] : (string) ($currSmtp['password'] ?? ''),
-                    'from_email' => trim((string) ($s['from_email'] ?? '')),
-                    'from_name'  => trim((string) ($s['from_name'] ?? 'RotinaBoot — Calculorotina')),
+                    'enabled'           => !empty($s['enabled']),
+                    'mode'              => $mode,
+                    'host'              => trim((string) ($s['host'] ?? $currSmtp['host'] ?? '')),
+                    'port'              => max(1, (int) ($s['port'] ?? 587)),
+                    'encryption'        => in_array(($s['encryption'] ?? 'tls'), ['tls', 'ssl', 'none'], true) ? (string) $s['encryption'] : 'tls',
+                    'username'          => trim((string) ($s['username'] ?? '')),
+                    'password'          => $finalPass,
+                    'from_email'        => trim((string) ($s['from_email'] ?? '')),
+                    'from_name'         => trim((string) ($s['from_name'] ?? 'RotinaBoot — Calculorotina')),
+                    'allow_self_signed' => !empty($s['allow_self_signed']),
                 ];
             }
 
             if (isset($jsonBody['allowed_admin_ips'])) {
                 $ips = array_values(array_filter(array_map('trim', explode(',', (string) $jsonBody['allowed_admin_ips'])), static fn(string $ip): bool => (bool) filter_var($ip, FILTER_VALIDATE_IP)));
-                // Garantir que o IP atual do administrador não fica bloqueado acidentalmente
                 if (!in_array(rb_client_ip(), $ips, true)) {
                     $ips[] = rb_client_ip();
                 }
@@ -546,7 +560,10 @@ try {
             }
 
             if (!empty($privateUpdate)) {
-                rb_write_private_config(rb_storage_path(), $privateUpdate);
+                $savedOk = rb_write_private_config(rb_storage_path(), $privateUpdate);
+                if (!$savedOk) {
+                    $sendJson(['ok' => false, 'error' => 'Não foi possível gravar o ficheiro privado de configuração.'], 500);
+                }
             }
 
             rb_audit($user['id'], $user['username'], 'settings_updated', 'settings', 'global', 'Configurações do sistema / SMTP atualizadas.');
@@ -558,12 +575,41 @@ try {
             if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
                 $sendJson(['ok' => false, 'error' => 'Email de destino inválido.'], 400);
             }
+
+            // Permitir testar imediatamente os valores preenchidos no formulário (sem perder password guardada)
+            $override = null;
+            if (isset($jsonBody['smtp']) && is_array($jsonBody['smtp'])) {
+                $s = $jsonBody['smtp'];
+                $currSmtp = (array) rb_config('smtp', [], true);
+                $incomingPass = (string) ($s['password'] ?? '');
+                $testPass = ($incomingPass !== '' && $incomingPass !== '__RB_SAVED_PASSWORD__')
+                    ? $incomingPass
+                    : (string) ($currSmtp['password'] ?? '');
+
+                $override = [
+                    'enabled'           => true,
+                    'mode'              => (string) ($s['mode'] ?? $currSmtp['mode'] ?? 'smtp_fallback'),
+                    'host'              => trim((string) ($s['host'] ?? $currSmtp['host'] ?? '')),
+                    'port'              => max(1, (int) ($s['port'] ?? $currSmtp['port'] ?? 587)),
+                    'encryption'        => (string) ($s['encryption'] ?? $currSmtp['encryption'] ?? 'tls'),
+                    'username'          => trim((string) ($s['username'] ?? $currSmtp['username'] ?? '')),
+                    'password'          => $testPass,
+                    'from_email'        => trim((string) ($s['from_email'] ?? $currSmtp['from_email'] ?? '')),
+                    'allow_self_signed' => !empty($s['allow_self_signed']),
+                ];
+            }
+
             $res = rb_send_smtp_email(
                 $to,
-                '[RotinaBoot] Teste de Ligação SMTP',
-                '<p>Este é um email de teste enviado com sucesso pelo <strong>Painel Administrativo RotinaBoot Ultimate</strong> (' . gmdate('Y-m-d H:i:s') . ' UTC).</p>'
+                '[RotinaBoot] Teste de Ligação de Email',
+                '<p>Este é um email de teste enviado com sucesso pelo <strong>Painel Administrativo RotinaBoot Ultimate</strong> (' . gmdate('Y-m-d H:i:s') . ' UTC).</p>',
+                '',
+                null,
+                null,
+                $override,
+                true
             );
-            rb_audit($user['id'], $user['username'], 'smtp_test', 'smtp', $to, $res['ok'] ? 'Sucesso' : (string) $res['error']);
+            rb_audit($user['id'], $user['username'], 'smtp_test', 'smtp', $to, $res['ok'] ? ('Sucesso via ' . ($res['transport'] ?? 'smtp')) : (string) $res['error']);
             $sendJson($res);
         }
 
